@@ -534,17 +534,27 @@ void DiscOpenPanel::updateButtons()
     }
     else if ( ui.bdRadioButton->isChecked() )
     {
+        bool dvdsimpleEnable = true;
         if( m_discType != BRD )
         {
             setDrive( psz_dvddiscpath );
             m_discType = BRD;
-            ui.dvdsimple->setChecked( !var_InheritBool( p_intf, "bluray-menu" ) );
+            const auto bm = "bluray-menu";
+            if( config_GetType( bm ) != 0 )
+            {
+                ui.dvdsimple->setChecked( !var_InheritBool( p_intf, bm ) );
+            }
+            else
+            {
+                ui.dvdsimple->setChecked( true ); // No menus
+                dvdsimpleEnable = false;
+            }
         }
         ui.titleLabel->setText( qtr("Title") );
         ui.chapterLabel->hide();
         ui.chapterSpin->hide();
         ui.diskOptionBox_2->hide();
-        ui.dvdsimple->setEnabled( true );
+        ui.dvdsimple->setEnabled( dvdsimpleEnable );
     }
     else if ( ui.vcdRadioButton->isChecked() )
     {
@@ -756,21 +766,17 @@ void NetOpenPanel::updateMRL()
 
     emit methodChanged( qfu( "network-caching" ) );
 
-    QStringList qsl;
-    if( url.isEmpty() )
-        return;
-
     if( url.contains( QLatin1String( "://" ) ) )
     {
         char *uri = vlc_uri_fixup( qtu( url ) );
-        if( uri == NULL )
-            return;
-        url = qfu(uri);
+        if( uri != nullptr )
+            url = qfu( uri );
+        else
+            url.clear();
         free( uri );
     }
 
-    qsl << url;
-    emit mrlUpdated( qsl, "" );
+    emit mrlUpdated( url.isEmpty() ? QStringList{} : QStringList{ url }, "" );
 }
 
 void NetOpenPanel::clearHistory()

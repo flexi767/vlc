@@ -21,10 +21,10 @@ import QtQuick.Templates as T
 import QtQuick.Layouts
 import QtQml.Models
 
-
 import VLC.Player
 import VLC.Widgets as Widgets
 import VLC.Style
+import VLC.PlayerControls as PC
 
 T.Control {
     id: control
@@ -47,10 +47,7 @@ T.Control {
 
     ListView.delayRemove: dragActive
     
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-        colorSet: ColorContext.Item
-    }
+    Theme.colorSet: Theme.Item
 
     MouseArea {
         id: mouseArea
@@ -135,14 +132,14 @@ T.Control {
         implicitHeight: VLCStyle.icon_medium
 
         visible: dropArea.containsDrag
-        color: theme.accent
+        color: control.Theme.accent
     }
 
     background: Rectangle {
         color: "transparent"
 
         border.width: VLCStyle.dp(1, VLCStyle.scale)
-        border.color: theme.border
+        border.color: control.Theme.border
         border.pixelAligned: (radius < Number.EPSILON)
     }
 
@@ -159,9 +156,23 @@ T.Control {
 
             anchors.fill: (parent === control.contentItem) ? parent : undefined
 
-            source: PlayerControlbarControls.control(model.id).source
+            source: targetSource
+
+            readonly property url targetSource: PlayerControlbarControls.control(model.id).source
+
+            onTargetSourceChanged: {
+                source = targetSource
+            }
 
             Drag.source: control
+
+            onStatusChanged: {
+                if (status === Loader.Error) {
+                    const fallback = "qrc:///qt/qml/VLC/PlayerControls/Fallback.qml"
+                    console.assert(loader.source !== fallback)
+                    loader.setSource(fallback, { type: PC.Fallback.Broken })
+                }
+            }
 
             onLoaded: {
                 item.paintOnly = true

@@ -43,10 +43,12 @@
 #include <vlc_dialog.h>
 #include <vlc_iso_lang.h>
 #include <limits.h>
+#include <sys/stat.h>
 #include <vlc_plugin.h>
 #include <vlc_arrays.h>
 #include <vlc_input.h>
 #include <vlc_charset.h>
+#include <vlc_fs.h>
 #include "disc_helper.h"
 #include "dvd_description.h"
 
@@ -108,22 +110,13 @@ static void DvdReadLog( void *foo, dvd_logger_level_t i, const char *p, va_list 
     msg_GenericVa( p_demux, i, p, z );
 }
 #endif
-/*****************************************************************************
- * Open:
- *****************************************************************************/
-int OpenCommonDvdread( vlc_object_t *p_this , dvd_type_t type,
-                       const dvdread_ops_t *video_ops )
+/* Open the DVD from its local path, or the configured drive */
+static dvd_reader_t *DvdReadOpenPath( demux_t *p_demux, dvd_type_t type )
 {
-    demux_t      *p_demux = (demux_t*)p_this;
-    demux_sys_t  *p_sys;
-    char         *psz_file;
-    ifo_handle_t *p_vmg_file;
-
-    if (p_demux->out == NULL)
-        return VLC_EGENERIC;
+    char *psz_file;
 
     if( !p_demux->psz_filepath || !*p_demux->psz_filepath )
-        psz_file = var_InheritString( p_this, "dvd" );
+        psz_file = var_InheritString( p_demux, "dvd" );
     else
         psz_file = strdup( p_demux->psz_filepath );
 
@@ -138,13 +131,13 @@ int OpenCommonDvdread( vlc_object_t *p_this , dvd_type_t type,
         psz_file = strdup("");
 #endif
     if( unlikely(psz_file == NULL) )
-        return VLC_EGENERIC;
+        return NULL;
 
 #ifdef __APPLE__
-    if( DiscProbeMacOSPermission( p_this, psz_file ) != VLC_SUCCESS )
+    if( DiscProbeMacOSPermission( VLC_OBJECT(p_demux), psz_file ) != VLC_SUCCESS )
     {
         free( psz_file );
-        return VLC_EGENERIC;
+        return NULL;
     }
 #endif
 
@@ -166,11 +159,14 @@ int OpenCommonDvdread( vlc_object_t *p_this , dvd_type_t type,
         case DVD_A:
             p_dvdread = DVDOpenAudio( p_demux, &cbs, psz_path );
             break;
-#ifndef DVDREAD_HAS_DVDVIDEORECORDING
         case DVD_VR:
+#ifdef DVDREAD_HAS_DVDVIDEORECORDING
+            p_dvdread = DVDOpenVideoRecording( p_demux, &cbs, psz_path );
+            break;
+#else
             msg_Err( p_demux, "Version of libdvdread does not support DVD-VideoRecording" );
             free( psz_file );
-            return VLC_EGENERIC;
+            return NULL;
 #endif
         default:
             p_dvdread = DVDOpen2( p_demux, &cbs, psz_path );
@@ -182,7 +178,7 @@ int OpenCommonDvdread( vlc_object_t *p_this , dvd_type_t type,
         msg_Err( p_demux, "Version of libdvdread does not support %s",
                  type == DVD_A ? "DVD-Audio" : "DVD-VideoRecording" );
         free( psz_file );
-        return VLC_EGENERIC;
+        return NULL;
     }
     p_dvdread = DVDOpen2( p_demux, &cbs, psz_path );
 #else
@@ -191,7 +187,7 @@ int OpenCommonDvdread( vlc_object_t *p_this , dvd_type_t type,
         msg_Err( p_demux, "Version of libdvdread does not support %s",
                  type == DVD_A ? "DVD-Audio" : "DVD-VideoRecording" );
         free( psz_file );
-        return VLC_EGENERIC;
+        return NULL;
     }
     p_dvdread = DVDOpen( psz_path );
 #endif
@@ -205,9 +201,97 @@ int OpenCommonDvdread( vlc_object_t *p_this , dvd_type_t type,
                       _("DVDRead could not open the disc \"%s\"."), psz_file );
 
         free( psz_file );
-        return VLC_EGENERIC;
+        return NULL;
     }
     free( psz_file );
+    return p_dvdread;
+}
+
+#if DVDREAD_VERSION >= DVDREAD_VERSION_CODE(6, 1, 0)
+static int DvdReadStreamSeek( void *opaque, uint64_t pos )
+{
+    demux_t *p_demux = opaque;
+    return vlc_stream_Seek( p_demux->s, pos );
+}
+
+static int DvdReadStreamRead( void *opaque, void *buffer, int size )
+{
+    demux_t *p_demux = opaque;
+    return vlc_stream_Read( p_demux->s, buffer, size );
+}
+
+static dvd_reader_t *DvdReadOpenStreamType( demux_t *p_demux, dvd_type_t type )
+{
+    static dvd_reader_stream_cb stream_cb = {
+        .pf_seek = DvdReadStreamSeek,
+        .pf_read = DvdReadStreamRead,
+    };
+    dvd_logger_cb cbs = { .pf_log = DvdReadLog };
+
+    switch( type )
+    {
+#ifdef DVDREAD_HAS_DVDAUDIO
+        case DVD_A:
+            return DVDOpenStreamAudio( p_demux, &cbs, &stream_cb );
+#endif
+#ifdef DVDREAD_HAS_DVDVIDEORECORDING
+        case DVD_VR:
+            return DVDOpenStreamVideoRecording( p_demux, &cbs, &stream_cb );
+#endif
+        case DVD_V:
+            return DVDOpenStream2( p_demux, &cbs, &stream_cb );
+        default:
+            return NULL;
+    }
+}
+#endif
+
+/* Read the DVD image from the input stream, such as over HTTP */
+static dvd_reader_t *DvdReadOpenStream( demux_t *p_demux, dvd_type_t type )
+{
+#if DVDREAD_VERSION >= DVDREAD_VERSION_CODE(6, 1, 0)
+    /* libdvdread seeks in the stream. Unless forced, probe it first: a full
+     * open is costly on a slow input. */
+    bool forced = p_demux->psz_name != NULL
+               && !strncmp( p_demux->psz_name, "dvd", 3 );
+    if( !vlc_stream_CanSeek( p_demux->s ) )
+        return NULL;
+
+    dvd_reader_t *p_dvdread = NULL;
+    if( forced || DiscProbeDVDStream( p_demux->s ) == VLC_SUCCESS )
+        p_dvdread = DvdReadOpenStreamType( p_demux, type );
+
+    /* let the next demux probe from the start */
+    if( p_dvdread == NULL && vlc_stream_Seek( p_demux->s, 0 ) != VLC_SUCCESS )
+        msg_Warn( p_demux, "cannot seek back to the start of the stream" );
+    return p_dvdread;
+#else
+    (void) p_demux; (void) type;
+    return NULL;
+#endif
+}
+
+/*****************************************************************************
+ * Open:
+ *****************************************************************************/
+int OpenCommonDvdread( vlc_object_t *p_this , dvd_type_t type,
+                       const dvdread_ops_t *video_ops )
+{
+    demux_t      *p_demux = (demux_t*)p_this;
+    demux_sys_t  *p_sys;
+    ifo_handle_t *p_vmg_file;
+    dvd_reader_t *p_dvdread;
+
+    if (p_demux->out == NULL)
+        return VLC_EGENERIC;
+
+    if( p_demux->s != NULL
+     && ( p_demux->psz_filepath == NULL || *p_demux->psz_filepath == '\0' ) )
+        p_dvdread = DvdReadOpenStream( p_demux, type );
+    else
+        p_dvdread = DvdReadOpenPath( p_demux, type );
+    if( p_dvdread == NULL )
+        return VLC_EGENERIC;
 
     /* Ifo allocation & initialisation */
     if( !( p_vmg_file = ifoOpen( p_dvdread, 0 ) ) )
@@ -226,10 +310,17 @@ int OpenCommonDvdread( vlc_object_t *p_this , dvd_type_t type,
         DVDClose( p_dvdread );
         return VLC_EGENERIC;
     }
-    msg_Dbg( p_demux, "%s opened", ( type == DVD_V ? "VMG" : type == DVD_VR ? "RTAV_VMGI" : "AMG" ) );
 
     /* Fill p_demux field */
-    DEMUX_INIT_COMMON(); p_sys = p_demux->p_sys;
+    p_demux->pf_read = NULL;
+    p_demux->pf_block = NULL;
+    p_demux->pf_seek = NULL;
+    p_demux->pf_control = Control;
+    p_demux->pf_demux = Demux;
+    p_demux->p_sys = calloc( 1, sizeof( demux_sys_t ) );
+    if( unlikely(!p_demux->p_sys) )
+        return VLC_ENOMEM;
+    p_sys = p_demux->p_sys;
 
     ps_track_init( p_sys->tk );
     p_sys->i_sar_num = 0;
@@ -273,6 +364,7 @@ int OpenCommonDvdread( vlc_object_t *p_this , dvd_type_t type,
 #else
     p_sys->type = type;
 #endif
+    msg_Dbg( p_demux, "%s opened", ( p_sys->type == DVD_V ? "VMG" : p_sys->type == DVD_VR ? "RTAV_VMGI" : "AMG" ) );
     DvdReadSetOps( p_sys, video_ops );
     if( unlikely( p_sys->ops == NULL ) )
     {
@@ -295,6 +387,18 @@ int OpenCommonDvdread( vlc_object_t *p_this , dvd_type_t type,
 /*Call Backs*/
 static int Open( vlc_object_t *p_this )
 {
+    demux_t *p_demux = (demux_t *)p_this;
+
+#ifdef S_ISFIFO
+    /* libdvdread reopens the local path by itself, and can neither seek nor
+     * interrupt reads on a pipe. */
+    struct stat st;
+    if( p_demux->s != NULL && p_demux->psz_filepath != NULL
+     && !vlc_stream_CanSeek( p_demux->s )
+     && vlc_stat( p_demux->psz_filepath, &st ) == 0 && S_ISFIFO( st.st_mode ) )
+        return VLC_EGENERIC;
+#endif
+
     if( OpenCommonDvdread( p_this, DVD_V, &DvdReadVideoOps ) != VLC_SUCCESS )
     {
         msg_Dbg( p_this, "Trying DVD-Video Recording as a fallback" );
@@ -383,6 +487,32 @@ static vlc_tick_t DvdReadGetControlLength( const demux_sys_t *p_sys )
     return p_sys->ops->title_length( p_sys );
 }
 
+/* seek to a time of the current title */
+static int DvdReadSeekTime( demux_t *p_demux, vlc_tick_t i_time )
+{
+    demux_sys_t *p_sys = p_demux->p_sys;
+
+    if( p_sys->cur_title < 0 || p_sys->cur_title >= p_sys->i_titles ||
+        p_sys->i_title_blocks == 0 )
+        return VLC_EGENERIC;
+
+    const vlc_tick_t length = DvdReadGetControlLength( p_sys );
+
+    if( length <= 0 )
+        return VLC_EGENERIC;
+
+    vlc_tick_t t = i_time;
+    if( t < 0 ) t = 0;
+    if( t > length ) t = length;
+
+    const uint32_t i_block_offset =
+        (uint32_t)( t * p_sys->i_title_blocks / length );
+
+    const uint32_t i_seek_offset =
+        p_sys->ops->time_to_seek_offset( p_sys, t, i_block_offset );
+    return p_sys->ops->seek( p_demux, i_seek_offset );
+}
+
 /*****************************************************************************
  * Control:
  *****************************************************************************/
@@ -407,8 +537,11 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
         {
             pf = va_arg( args, double * );
 
-            /* vr i_title_offset is vobu count, block ratio wrong */
-            if( p_sys->type == DVD_VR &&
+            /* from the title's timeline: in vr, i_title_offset is a vobu
+             * count; in video, the bitrate varies and the cells also hold
+             * the sectors of other angles and branches, so a block ratio
+             * is no share of the title's time */
+            if( ( p_sys->type == DVD_V || p_sys->type == DVD_VR ) &&
                 p_sys->cur_title >= 0 && p_sys->cur_title < p_sys->i_titles )
             {
                 const vlc_tick_t length = p_sys->titles[p_sys->cur_title]->i_length;
@@ -431,6 +564,15 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
         case DEMUX_SET_POSITION:
         {
             f = va_arg( args, double );
+            /* video: a position is a share of the title's time, as
+             * GET_POSITION reports it; a title without a length, from a
+             * broken disc, has only its blocks to go by */
+            if( p_sys->type == DVD_V )
+            {
+                const vlc_tick_t length = DvdReadGetControlLength( p_sys );
+                if( length > 0 )
+                    return DvdReadSeekTime( p_demux, f * length );
+            }
             return p_sys->ops->seek( p_demux, f * p_sys->i_title_blocks );
         }
         case DEMUX_GET_TIME:
@@ -444,7 +586,7 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
                 const vlc_tick_t length = DvdReadGetControlLength( p_sys );
 
                 vlc_tick_t time = 0;
-                if( p_sys->type == DVD_VR &&
+                if( ( p_sys->type == DVD_V || p_sys->type == DVD_VR ) &&
                     length > 0 && DvdReadGetTimelineBase( p_sys, &time ) )
                 {
                     if( time < 0 ) time = 0;
@@ -460,28 +602,7 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
             return VLC_EGENERIC;
 
         case DEMUX_SET_TIME:
-        {
-            const vlc_tick_t i_time = va_arg( args, vlc_tick_t );
-            if( p_sys->cur_title < 0 || p_sys->cur_title >= p_sys->i_titles ||
-                p_sys->i_title_blocks == 0 )
-                return VLC_EGENERIC;
-
-            const vlc_tick_t length = DvdReadGetControlLength( p_sys );
-
-            if( length <= 0 )
-                return VLC_EGENERIC;
-
-            vlc_tick_t t = i_time;
-            if( t < 0 ) t = 0;
-            if( t > length ) t = length;
-
-            const uint32_t i_block_offset =
-                (uint32_t)( t * p_sys->i_title_blocks / length );
-
-            const uint32_t i_seek_offset =
-                p_sys->ops->time_to_seek_offset( p_sys, t, i_block_offset );
-            return p_sys->ops->seek( p_demux, i_seek_offset );
-        }
+            return DvdReadSeekTime( p_demux, va_arg( args, vlc_tick_t ) );
 
         case DEMUX_GET_LENGTH:
             if( p_sys->cur_title >= 0 && p_sys->cur_title < p_sys->i_titles )
@@ -702,10 +823,12 @@ static int Demux( demux_t *p_demux )
         /* Basic check to be sure we don't have a empty title
          * go to next title if so */
         //assert( p_buffer[41] == 0xbf && p_buffer[1027] == 0xbf );
-        DemuxBlock( p_demux, p_buffer, DVD_VIDEO_LB_LEN );
 
-        /* Parse the contained dsi packet */
+        /* Parse the contained dsi packet, before demuxing the NAV pack: it
+         * anchors the timestamps of this vobu, the NAV pack's SCR included */
         DvdReadHandleDSI( p_demux, p_buffer );
+
+        DemuxBlock( p_demux, p_buffer, DVD_VIDEO_LB_LEN );
 
         if( p_sys->i_pack_len >= 1024 )
         {
@@ -726,9 +849,9 @@ static int Demux( demux_t *p_demux )
         while( k < p_sys->i_titles &&
                p_sys->ops->set_area( p_demux, ++k, 0, -1 ) != VLC_SUCCESS )
         {
-            msg_Err(p_demux, "Failed next title, trying another: %i", k );
             if( k >= p_sys->i_titles )
                 return 0; // EOF
+            msg_Err(p_demux, "Failed next title, trying another: %i", k );
         }
     }
 
@@ -861,7 +984,7 @@ static int DemuxBlock( demux_t *p_demux, const uint8_t *p, int len )
 
                 if( !tk->b_configured )
                 {
-                    DvdReadESNew( p_demux, i_id, 0, 0 );
+                    DvdReadESNew( p_demux, i_id, 0, 0, NULL );
                 }
                 if( tk->es &&
                     !ps_pkt_parse_pes( VLC_OBJECT(p_demux), p_pkt, tk->i_skip ) )
@@ -915,7 +1038,8 @@ static int DemuxBlock( demux_t *p_demux, const uint8_t *p, int len )
 /*****************************************************************************
  * ESNew: register a new elementary stream
  *****************************************************************************/
-void DvdReadESNew( demux_t *p_demux, int i_id, int i_lang, int i_code_ext )
+void DvdReadESNew( demux_t *p_demux, int i_id, int i_lang, int i_code_ext,
+                   const char *psz_description )
 {
     demux_sys_t *p_sys = p_demux->p_sys;
     ps_track_t  *tk = &p_sys->tk[ps_id_to_tk(i_id)];
@@ -923,7 +1047,7 @@ void DvdReadESNew( demux_t *p_demux, int i_id, int i_lang, int i_code_ext )
 
     if( tk->b_configured ) return;
 
-    if( ps_track_fill( tk, NULL, i_id, NULL, 0, true ) )
+    if( ps_track_fill( tk, NULL, i_id, NULL, 0, PS_MAP_OVERRIDE_MPEG2_ONLY ) )
     {
         msg_Warn( p_demux, "unknown codec for id=0x%x", i_id );
         return;
@@ -968,7 +1092,9 @@ void DvdReadESNew( demux_t *p_demux, int i_id, int i_lang, int i_code_ext )
 
         if( psz_language[0] ) tk->fmt.psz_language = strdup( psz_language );
 
-        if( (size_t) i_code_ext < ARRAY_SIZE(dvd_audio_code_ext)
+        if( psz_description )
+            tk->fmt.psz_description = strdup( psz_description );
+        else if( (size_t) i_code_ext < ARRAY_SIZE(dvd_audio_code_ext)
             && dvd_audio_code_ext[i_code_ext] )
             tk->fmt.psz_description =
                 strdup( vlc_gettext( dvd_audio_code_ext[i_code_ext] ) );

@@ -63,9 +63,13 @@ struct vlc_player_input
     /* Monitor the OPENING_S -> PLAYING_S transition. */
     bool playing;
 
+    /* play-and-pause holds this input at EOF, no seek was requested since. */
+    bool eof_held;
+    /* A media switch resumed the held input: it ends by itself. */
+    bool eof_released;
+
     enum vlc_player_state state;
     enum vlc_player_error error;
-    enum vlc_player_media_stopping_reason stopping_reason;
     float rate;
     int capabilities;
     vlc_tick_t length;

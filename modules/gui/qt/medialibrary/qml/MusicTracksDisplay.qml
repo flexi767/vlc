@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import VLC.MainInterface
 import VLC.MediaLibrary
 
@@ -51,10 +50,7 @@ Widgets.PageExt {
         tracklistdisplay_id.positionViewAtBeginningAnimated()
     }
 
-    FocusScope {
-
-        anchors.fill: parent
-
+    contentItem: FocusScope {
         focus: true
 
         // Aliases

@@ -95,6 +95,12 @@ option('avx',
     value : 'auto',
     description : 'AVX (1-2) optimizations')
 
+option('split_sections',
+    type : 'feature',
+    value : 'auto',
+    description : 'Split compiled sections and remove unused ones')
+
+
 # TODO: Missing neon option
 # TODO: Missing sve option
 # TODO: Missing altivec option
@@ -138,6 +144,16 @@ option('adaptive',
     value : 'auto',
     description : 'Adaptive streaming (DASH/HLS/Smooth) demux module')
 
+option('disable_modules',
+    type : 'array',
+    value : [],
+    description : 'Names of the modules to not build, or \'all\' to disable every module (see also enable_modules)')
+
+option('enable_modules',
+    type : 'array',
+    value : [],
+    description : 'Names of the modules to build even when listed in disable_modules, or when \'all\' is disabled')
+
 # Dependency options
 option('chromecast',
     type : 'feature',
@@ -169,6 +185,11 @@ option('dbus',
     value : 'auto',
     description : 'Enable/disable D-Bus message bus support')
 
+option('lirc',
+    type: 'feature',
+    value: 'disabled',
+    description: 'LIRC infrared remote control')
+
 option('wayland',
     type : 'feature',
     value : 'auto',
@@ -199,6 +220,16 @@ option('libva',
     value: 'auto',
     description: 'VAAPI GPU decoding support (libVA)')
 
+option('vdpau',
+    type: 'feature',
+    value: 'auto',
+    description: 'VDPAU hardware acceleration with X11')
+
+option('gst-decode',
+    type: 'feature',
+    value: 'auto',
+    description: 'GStreamer video decoding and conversion')
+
 option('omxil',
     type: 'boolean',
     value: false,
@@ -209,10 +240,20 @@ option('avformat',
     value : 'enabled',
     description : 'Enable/disable avformat support')
 
+option('swresample',
+    type : 'feature',
+    value : 'enabled',
+    description : 'Enable/disable swresample support')
+
 option('alsa',
     type : 'feature',
     value : 'auto',
     description : 'Enable/disable ALSA support')
+
+option('jack',
+    type: 'feature',
+    value: 'auto',
+    description: 'JACK audio input and output')
 
 option('pipewire',
     type : 'feature',
@@ -304,6 +345,11 @@ option('vorbis',
     value : 'auto',
     description : 'Enable/disable vorbis support')
 
+option('tremor',
+    type: 'feature',
+    value: 'disabled',
+    description: 'Fixed-point Vorbis decoding with Tremor')
+
 option('vsxu',
     type : 'feature',
     value : 'auto',
@@ -317,7 +363,7 @@ option('x265',
 option('x264',
     type : 'feature',
     value : 'auto',
-    description : 'Enable/disable libx264 support')
+    description : 'H.264 encoding with libx264 (8-bit and 10-bit)')
 
 option('x262',
     type : 'feature',
@@ -449,6 +495,11 @@ option('gnutls',
     value : 'auto',
     description : 'Enable/disable GnuTLS support')
 
+option('kwallet',
+    type: 'feature',
+    value: 'auto',
+    description: 'KWallet keystore over D-Bus')
+
 option('libsecret',
     type : 'feature',
     value : 'auto',
@@ -522,7 +573,7 @@ option('aribsub',
 option('telx',
     type : 'feature',
     value : 'auto',
-    description : 'Teletext decoding support (conflicting with zvbi, default enabled if zvbi is absent)')
+    description : 'Built-in Teletext subtitle decoder')
 
 option('zvbi',
     type : 'feature',
@@ -546,7 +597,7 @@ option('libplacebo',
 
 option('gles2',
     type : 'feature',
-    value : 'disabled',
+    value : 'auto',
     description : 'GLES2 support')
 
 option('lua',
@@ -828,24 +879,22 @@ option('v4l2',
 option('nsis',
        type: 'feature',
        value: 'auto',
-       description: 'Generate NSIS files to create Windows installer')
+       description: 'Generate NSIS files to create Windows EXE installer')
+
+option('wix',
+       type: 'feature',
+       value: 'auto',
+       description: 'Generate WIX files to create Windows MSI installer')
 
 # TODO: Missing rpi-omxil
-# TODO: Missing gst-decode
 # TODO: Missing libva
-# TODO: Missing tremor
-# TODO: Missing x26410b
-# TODO: Missing vdpau
 # TODO: Missing mmal
-# TODO: Missing jack
 # TODO: Missing opensles
 # TODO: Missing qt-qml-cache
 # TODO: Missing qt-qml-debug
 # TODO: Missing libtar
 # TODO: Missing macosx
 # TODO: Missing sparkle
-# TODO: Missing lirc
 # TODO: Missing vsxu
-# TODO: Missing kwallet
 # TODO: Missing osx_notifications
 # TODO: Missing chromecast

@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQml.Models
 
 import VLC.Widgets as Widgets
@@ -57,8 +56,8 @@ Widgets.GridItem {
 
     fallbackImage: {
         return SVGColorImage.colorize(model.artworkFallback)
-                            .color1(root.colorContext.fg.primary)
-                            .accent(root.colorContext.accent)
+                            .color1(Theme.fg.primary)
+                            .accent(Theme.accent)
                             .uri()
     }
 

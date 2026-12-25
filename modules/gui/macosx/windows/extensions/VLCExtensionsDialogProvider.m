@@ -196,7 +196,7 @@ static void updateControlFromWidget(NSView *control, extension_widget_t *widget,
                 NSButton *button = (NSButton *)control;
                 [button setTitle:toNSStr(widget->psz_text)];
                 if (widget->type == EXTENSION_WIDGET_CHECK_BOX)
-                    [button setState:widget->b_checked ? NSOnState : NSOffState];
+                    [button setState:widget->b_checked ? NSControlStateValueOn : NSControlStateValueOff];
                 break;
             }
             case EXTENSION_WIDGET_DROPDOWN:
@@ -219,11 +219,11 @@ static void updateControlFromWidget(NSView *control, extension_widget_t *widget,
                 assert([[scrollView documentView] isKindOfClass:[VLCDialogList class]]);
                 VLCDialogList *list = (VLCDialogList *)[scrollView documentView];
 
-                NSMutableArray *contentArray = [NSMutableArray array];
+                NSMutableArray<NSDictionary<NSString *, id> *> *contentArray = [NSMutableArray array];
                 struct extension_widget_value_t *value;
                 for (value = widget->p_values; value != NULL; value = value->p_next)
                 {
-                    NSDictionary *entry = [NSDictionary dictionaryWithObjectsAndKeys:
+                    NSDictionary<NSString *, id> *entry = [NSDictionary dictionaryWithObjectsAndKeys:
                                            [NSNumber numberWithInt:value->i_id], @"id",
                                            toNSStr(value->psz_text), @"text",
                                            nil];
@@ -317,7 +317,7 @@ static void extensionDialogCallback(extension_dialog_t *p_ext_dialog,
     if (widget->type == EXTENSION_WIDGET_BUTTON)
         extension_WidgetClicked(widget->p_dialog, widget);
     else
-        widget->b_checked = [button state] == NSOnState;
+        widget->b_checked = [button state] == NSControlStateValueOn;
     vlc_mutex_unlock(&widget->p_dialog->lock);
 }
 

@@ -17,10 +17,8 @@
  *****************************************************************************/
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
-
 
 import VLC.MainInterface
 import VLC.Player
@@ -42,10 +40,6 @@ ColumnLayout {
 
     property bool _update: true
 
-    // FIXME: Currently we are not updating the ShiftModifier status while dragging. This could be
-    //        fixed with a custom Slider based on a MouseArea.
-    property bool _shiftPressed: false
-
     property real _value: 1.0
 
     property real _minimum: 0.25
@@ -53,8 +47,8 @@ ColumnLayout {
 
     property real _threshold: 0.03
 
-    property color _color: (slider.visualFocus || slider.pressed) ? theme.accent
-                                                                  : theme.fg.primary
+    property color _color: (slider.visualFocus || slider.pressed) ? Theme.accent
+                                                                  : Theme.fg.primary
 
     // Settings
 
@@ -96,7 +90,7 @@ ColumnLayout {
 
         value = sliderToSpeed(value)
 
-        if (_shiftPressed === false) {
+        if (!slider.fineAdjustment) {
             for (let i = 0; i < _values.length; i++) {
                 const clamp = _values[i]
 
@@ -131,10 +125,7 @@ ColumnLayout {
 
     // Children
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-        colorSet: ColorContext.Window
-    }
+    Theme.colorSet: Theme.Window
 
     Widgets.SubtitleLabel {
         id: label
@@ -147,7 +138,7 @@ ColumnLayout {
 
         AccessibleCompat.id: "playbackSpeedLabel"
 
-        color: theme.fg.primary
+        color: root.Theme.fg.primary
     }
 
     Item {
@@ -165,7 +156,7 @@ ColumnLayout {
 
             text: qsTr("0.25")
 
-            color: theme.fg.primary
+            color: root.Theme.fg.primary
 
             font.pixelSize: VLCStyle.fontSize_normal
         }
@@ -177,7 +168,7 @@ ColumnLayout {
 
             text: qsTr("4.00")
 
-            color: theme.fg.primary
+            color: root.Theme.fg.primary
 
             font.pixelSize: VLCStyle.fontSize_normal
         }
@@ -214,15 +205,25 @@ ColumnLayout {
 
         onValueChanged: root._applyPlayer(value)
 
-        MouseArea {
-            anchors.fill: parent
+        // Keep the last drag modifiers until the slider applies its release position.
+        property bool fineAdjustment: false
+        onPressedChanged: if (!pressed) fineAdjustment = false
 
+        PointHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             acceptedButtons: Qt.LeftButton
 
-            onPressed: (mouse) => {
-                mouse.accepted = false
+            onPointChanged: {
+                if (point.pressedButtons & Qt.LeftButton)
+                    slider.fineAdjustment = point.modifiers === Qt.ShiftModifier
+            }
+        }
 
-                root._shiftPressed = (mouse.modifiers === Qt.ShiftModifier)
+        PointHandler {
+            acceptedDevices: PointerDevice.TouchScreen
+
+            onPointChanged: {
+                slider.fineAdjustment = point.modifiers === Qt.ShiftModifier
             }
         }
 
@@ -235,15 +236,14 @@ ColumnLayout {
             height: parent.height
             visible: root.sliderToSpeed(slider.value) !== 1
             color: {
-                const theme = slider.colorContext
-                return root.sliderToSpeed(slider.value) > 1 ? theme.fg.negative : theme.fg.primary
+                return root.sliderToSpeed(slider.value) > 1 ? slider.Theme.fg.negative : slider.Theme.fg.primary
             }
         }
     }
 
     Widgets.ListLabel {
         text: qsTr("Presets:")
-        color: colorContext.fg.primary
+        color: root.Theme.fg.primary
         Layout.fillWidth: true
     }
 
@@ -257,7 +257,7 @@ ColumnLayout {
         rowSpacing: VLCStyle.margin_small
         columnSpacing: VLCStyle.margin_small
 
-        ButtonGroup {
+        T.ButtonGroup {
             id: buttonGroup
 
             onClicked: function(button /* : AbstractButton */) {
@@ -282,7 +282,7 @@ ColumnLayout {
 
                 padding: 0 // we use spacing instead of paddings here
 
-                ButtonGroup.group: buttonGroup
+                T.ButtonGroup.group: buttonGroup
             }
         }
     }

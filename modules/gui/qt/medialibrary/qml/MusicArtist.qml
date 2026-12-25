@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQuick.Window
 import QtQuick.Layouts
@@ -199,9 +198,6 @@ FocusScope {
                     property string _oldSortCriteria
 
                     function adjustAlbumSections() {
-                        if (!artistBanner) // context is lost, Qt 6.2 bug
-                            return
-
                         if (!(root._currentView instanceof Widgets.TableViewExt))
                             return
 
@@ -263,7 +259,7 @@ FocusScope {
                         }
 
                         background: Rectangle {
-                            color: theme.bg.secondary
+                            color: root.Theme.bg.secondary
                         }
 
                         contentItem: RowLayout {
@@ -287,7 +283,7 @@ FocusScope {
 
                                 readonly property real eDPR: MainCtx.effectiveDevicePixelRatio(Window.window)
 
-                                backgroundColor: theme.bg.primary
+                                backgroundColor: root.Theme.bg.primary
 
                                 fillMode: Image.PreserveAspectFit
 
@@ -495,11 +491,7 @@ FocusScope {
             })
     }
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-        colorSet: ColorContext.View
-    }
-
+    Theme.colorSet: Theme.View
 
     MLArtistModel {
         id: artistModel
@@ -618,7 +610,8 @@ FocusScope {
                 }
 
                 Behavior on opacity {
-                    OpacityAnimator {
+                    // NOTE: Do not use `OpacityAnimator` here, interrupting the fade stalls the UI (QTBUG-151700).
+                    NumberAnimation {
                         duration: VLCStyle.duration_short
                     }
                 }

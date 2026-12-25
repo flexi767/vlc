@@ -16,13 +16,13 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
-
+import QtQuick.Templates as T
 
 import VLC.Style
 
-Label {
-    font.pixelSize: VLCStyle.icon_medium
+T.Label {
+    // Text labels such as "1x" lack the padding of the single-character icons.
+    font.pixelSize: text.length > 1 ? VLCStyle.icon_normal : VLCStyle.icon_medium
     font.family: VLCIcons.fontFamily
 
     verticalAlignment: Text.AlignVCenter

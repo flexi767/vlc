@@ -17,7 +17,6 @@
  *****************************************************************************/
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml.Models
 
@@ -61,10 +60,7 @@ Widgets.PageLoader {
 
             title: qsTr("Playlists")
 
-            PlaylistMediaList {
-
-                anchors.fill: parent
-
+            contentItem: PlaylistMediaList {
                 focus: true
 
                 isMusic: true

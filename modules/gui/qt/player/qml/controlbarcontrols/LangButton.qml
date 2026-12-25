@@ -17,6 +17,7 @@
  *****************************************************************************/
 
 import QtQuick
+import QtQuick.Templates as T
 
 
 import VLC.Widgets as Widgets
@@ -53,7 +54,16 @@ Widgets.IconToolButton {
 
     // Events
 
-    onClicked: menuLoader.item.open()
+    property int _popupFocusReason: Qt.OtherFocusReason
+
+    onClicked: {
+        if (menuLoader.item.visible) {
+            menuLoader.item.close()
+        } else {
+            _popupFocusReason = focusReason
+            menuLoader.item.open()
+        }
+    }
 
     // Children
 
@@ -63,15 +73,23 @@ Widgets.IconToolButton {
         sourceComponent: TracksMenu {
             id: menu
 
-            parent: root._parentItem
+            parent: root
 
-            x: 0
-            y: (parent.positionSliderY - height)
+            // popups inherit from their window, follow the button
+            Theme.palette: root.Theme.palette
+
+            readonly property rect _viewRect: visible
+                ? root.mapFromItem(root._parentItem,
+                    Qt.rect(0, 0, root._parentItem.width, root._parentItem.positionSliderY))
+                : Qt.rect(0, 0, 0, 0)
+
+            width: Math.min(preferredWidth ?? root._parentItem.width, root._parentItem.width)
+            x: _viewRect.x
+            y: _viewRect.y + _viewRect.height - height
             z: 1
 
             focus: true
-
-            colorContext.palette: root.colorContext.palette
+            closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
 
             onOpened: {
                 root.requestLockUnlockAutoHide(true)
@@ -80,7 +98,7 @@ Widgets.IconToolButton {
 
             onClosed: {
                 root.requestLockUnlockAutoHide(false)
-                root.forceActiveFocus()
+                Helpers.enforceFocus(root, root._popupFocusReason)
                 root.menuOpened(null)
             }
         }

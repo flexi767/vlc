@@ -31,6 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class VLCProgramMetaData;
 @class VLCInputItem;
 @class VLCMediaLibraryMediaItem;
+@class VLCAudioOption;
 
 extern NSString *VLCPlayerElementaryStreamID;
 extern NSString *VLCTick;
@@ -241,6 +242,11 @@ extern NSString *VLCPlayerVolumeChanged;
  * @note the affected player object will be the object of the notification
  */
 extern NSString *VLCPlayerMuteChanged;
+
+/**
+ * Posted when the selected audio output device changes. The notification object is the player.
+ */
+extern NSString * const VLCPlayerAudioOutputDeviceChanged;
 
 /**
  * Listen to VLCPlayerLyricsAvailableChanged to be notified if the current media has synchronized lyrics available
@@ -491,6 +497,9 @@ extern const CGFloat VLCVolumeDefault;
  * does not do anything if you do not have a vout
  */
 - (void)displayPosition;
+
+/** Seek relative to the current time, using a negative interval to jump backwards. */
+- (void)jumpByTime:(vlc_tick_t)interval;
 
 /**
  * helper function to jump forward with the extra short interval (user configurable in preferences)
@@ -754,6 +763,8 @@ extern const CGFloat VLCVolumeDefault;
  */
 - (void)selectTrack:(VLCTrackMetaData *)track exclusively:(BOOL)exclusiveSelection;
 
+- (void)selectSubtitleTrack:(nullable VLCTrackMetaData *)track secondary:(BOOL)secondary;
+
 /**
  * unselect a track
  * @note since tracks are unique, you do not need to specify the type
@@ -909,6 +920,12 @@ extern const CGFloat VLCVolumeDefault;
  */
 @property (readonly, nullable) audio_output_t *mainAudioOutput;
 
+@property (readonly) NSArray<VLCAudioOption *> *audioOutputDevices;
+@property (readonly) NSArray<VLCAudioOption *> *stereoModes;
+
+- (void)selectAudioOutputDevice:(VLCAudioOption *)device;
+- (void)selectStereoMode:(VLCAudioOption *)mode;
+
 - (int)enableAudioFilterWithName:(NSString *)name state:(BOOL)state;
 
 /**
@@ -967,6 +984,18 @@ extern const CGFloat VLCVolumeDefault;
 
 @property (readonly) vlc_es_id_t *esID;
 @property (readonly) NSString *name;
+@property (readonly) vlc_fourcc_t codec;
+@property (readonly) BOOL selected;
+@property (readonly) enum vlc_vout_order voutOrder;
+
+@end
+
+@interface VLCAudioOption : NSObject
+
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+
+@property (readonly) NSString *title;
 @property (readonly) BOOL selected;
 
 @end

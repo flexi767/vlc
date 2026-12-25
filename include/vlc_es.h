@@ -57,6 +57,11 @@ typedef enum audio_channel_type_t
 } audio_channel_type_t;
 
 /**
+ * Bit or bitfield from AOUT_CHANS_xxx values
+ */
+typedef uint16_t vlc_channel_mask;
+
+/**
  * audio format description
  */
 struct audio_format_t
@@ -66,7 +71,7 @@ struct audio_format_t
 
     /* Describes the channels configuration of the samples (ie. number of
      * channels which are available in the buffer, and positions). */
-    uint16_t     i_physical_channels;
+    vlc_channel_mask i_physical_channels;
 
     /* Describes the chan mode, either set from the input
      * (demux/codec/packetizer) or overridden by the user, used by audio
@@ -94,21 +99,38 @@ struct audio_format_t
     uint8_t      i_channels; /* must be <=32 */
 };
 
-/* Values available for audio channels */
-#define AOUT_CHAN_CENTER            0x1
-#define AOUT_CHAN_LEFT              0x2
-#define AOUT_CHAN_RIGHT             0x4
-#define AOUT_CHAN_REARCENTER        0x10
-#define AOUT_CHAN_REARLEFT          0x20
-#define AOUT_CHAN_REARRIGHT         0x40
-#define AOUT_CHAN_MIDDLELEFT        0x100
-#define AOUT_CHAN_MIDDLERIGHT       0x200
-#define AOUT_CHAN_LFE               0x1000
+/* Values available for audio channels with their ECMA-407 / IEC 62574 names */
+#define AOUT_CHAN_FRONT_CENTER              (1ULL << 0)  ///< C - FC
+#define AOUT_CHAN_FRONT_LEFT                (1ULL << 1)  ///< L - FL
+#define AOUT_CHAN_FRONT_RIGHT               (1ULL << 2)  ///< R - FR
+#define AOUT_CHAN_REARCENTER                (1ULL << 4)  ///< Cs - BC
+#define AOUT_CHAN_REARLEFT                  (1ULL << 5)  ///< Ls - LS
+#define AOUT_CHAN_REARRIGHT                 (1ULL << 6)  ///< Rs - RS
+#define AOUT_CHAN_SIDE_LEFT                 (1ULL << 8)  ///< Lss - SiL - SL
+#define AOUT_CHAN_SIDE_RIGHT                (1ULL << 9)  ///< Rss - SiR - SR
+#define AOUT_CHAN_FRONT_LFE_LEFT            (1ULL << 12) ///< LFE - LFE1
+#define AOUT_CHAN_FRONT_LEFT_CENTER         (1ULL << 3)  ///< Lc - FLc
+#define AOUT_CHAN_FRONT_RIGHT_CENTER        (1ULL << 7)  ///< Rc - FRc
+#define AOUT_CHAN_TOP_CENTER                (1ULL << 10) ///< Ts - TpC
+#define AOUT_CHAN_TOP_FRONT_CENTER          (1ULL << 11) ///< Cv - TpFC
+#define AOUT_CHAN_TOP_FRONT_LEFT            (1ULL << 13) ///< Lv - TpFL
+#define AOUT_CHAN_TOP_FRONT_RIGHT           (1ULL << 14) ///< Rv - TpFR
 
+#define AOUT_CHAN_LEFT              AOUT_CHAN_FRONT_LEFT
+#define AOUT_CHAN_RIGHT             AOUT_CHAN_FRONT_RIGHT
+#define AOUT_CHAN_CENTER            AOUT_CHAN_FRONT_CENTER
+#define AOUT_CHAN_MIDDLELEFT        AOUT_CHAN_SIDE_LEFT
+#define AOUT_CHAN_MIDDLERIGHT       AOUT_CHAN_SIDE_RIGHT
+#define AOUT_CHAN_LFE               AOUT_CHAN_FRONT_LFE_LEFT
+
+#define AOUT_CHANS_MONO   (AOUT_CHAN_CENTER)
 #define AOUT_CHANS_FRONT  (AOUT_CHAN_LEFT       | AOUT_CHAN_RIGHT)
 #define AOUT_CHANS_MIDDLE (AOUT_CHAN_MIDDLELEFT | AOUT_CHAN_MIDDLERIGHT)
 #define AOUT_CHANS_REAR   (AOUT_CHAN_REARLEFT   | AOUT_CHAN_REARRIGHT)
 #define AOUT_CHANS_CENTER (AOUT_CHAN_CENTER     | AOUT_CHAN_REARCENTER)
+#define AOUT_CHANS_FRONT_CENTER (AOUT_CHAN_FRONT_LEFT_CENTER |AOUT_CHAN_FRONT_RIGHT_CENTER)
+
+#define AOUT_CHANS_1_0_1  (AOUT_CHAN_CENTER | AOUT_CHAN_LFE)
 
 #define AOUT_CHANS_STEREO AOUT_CHANS_2_0
 #define AOUT_CHANS_2_0    (AOUT_CHANS_FRONT)
@@ -122,23 +144,35 @@ struct audio_format_t
 #define AOUT_CHANS_6_0    (AOUT_CHANS_4_0   | AOUT_CHANS_MIDDLE)
 #define AOUT_CHANS_7_0    (AOUT_CHANS_6_0   | AOUT_CHAN_CENTER)
 #define AOUT_CHANS_7_1    (AOUT_CHANS_5_1   | AOUT_CHANS_MIDDLE)
+#define AOUT_CHANS_8_0    (AOUT_CHANS_7_0   | AOUT_CHAN_REARCENTER)
 #define AOUT_CHANS_8_1    (AOUT_CHANS_7_1   | AOUT_CHAN_REARCENTER)
 
 #define AOUT_CHANS_4_0_MIDDLE (AOUT_CHANS_FRONT | AOUT_CHANS_MIDDLE)
-#define AOUT_CHANS_4_CENTER_REAR (AOUT_CHANS_FRONT | AOUT_CHANS_CENTER)
+#define AOUT_CHANS_4_1_MIDDLE (AOUT_CHANS_4_0_MIDDLE | AOUT_CHAN_LFE)
 #define AOUT_CHANS_5_0_MIDDLE (AOUT_CHANS_4_0_MIDDLE | AOUT_CHAN_CENTER)
+#define AOUT_CHANS_5_1_MIDDLE (AOUT_CHANS_5_0_MIDDLE | AOUT_CHAN_LFE)
 #define AOUT_CHANS_6_1_MIDDLE (AOUT_CHANS_5_0_MIDDLE | AOUT_CHAN_REARCENTER | AOUT_CHAN_LFE)
+#define AOUT_CHANS_6_0_FRONT  (AOUT_CHANS_4_0_MIDDLE | AOUT_CHANS_FRONT_CENTER)
+#define AOUT_CHANS_6_1_FRONT  (AOUT_CHANS_6_0_FRONT | AOUT_CHAN_LFE)
+#define AOUT_CHANS_7_0_FRONT  (AOUT_CHANS_5_0_MIDDLE | AOUT_CHANS_FRONT_CENTER)
+#define AOUT_CHANS_3_0_BACK   (AOUT_CHANS_FRONT | AOUT_CHAN_REARCENTER)
+#define AOUT_CHANS_3_1_BACK   (AOUT_CHANS_2_1 | AOUT_CHAN_REARCENTER)
+#define AOUT_CHANS_4_0_BACK   (AOUT_CHANS_FRONT | AOUT_CHANS_CENTER)
+#define AOUT_CHANS_4_1_BACK   (AOUT_CHANS_3_1 | AOUT_CHAN_REARCENTER)
+#define AOUT_CHANS_6_0_BACK   (AOUT_CHANS_4_0 | AOUT_CHANS_CENTER)
+#define AOUT_CHANS_6_1_BACK   (AOUT_CHANS_5_1 | AOUT_CHAN_REARCENTER)
 
 /* Maximum number of mapped channels (or the maximum of bits set in
  * i_physical_channels) */
-#define AOUT_CHAN_MAX               9
+#define AOUT_CHAN_MAX               15
 /* Maximum number of unmapped channels */
 #define INPUT_CHAN_MAX              64
 
-static const uint16_t vlc_chan_maps[] =
+/* Default VLC channel layout for a given channel count */
+static const vlc_channel_mask vlc_chan_maps[] =
 {
     0,
-    AOUT_CHAN_CENTER,
+    AOUT_CHANS_MONO,
     AOUT_CHANS_2_0,
     AOUT_CHANS_3_0,
     AOUT_CHANS_4_0,
@@ -153,6 +187,15 @@ static const uint16_t vlc_chan_maps[] =
 #define AOUT_CHANMODE_DUALMONO    0x1
 #define AOUT_CHANMODE_DOLBYSTEREO 0x2
 #define AOUT_CHANMODE_BINAURAL    0x4
+/* AC-3 karaoke stream from ATSC A/52 Annex C
+ * bsmod 7 with acmod 3 or more
+ * acmod 2 has no guide channels and stays plain stereo
+ * left and right hold the backing music
+ * the center channel holds the guide melody
+ * a single guide vocal is in the surround channel
+ * two guide vocals are in the left and right surround channels
+ * a karaoke decoder plays the melody and a single vocal from the center */
+#define AOUT_CHANMODE_KARAOKE     0x8
 
 /**
  * Picture orientation.
@@ -382,6 +425,8 @@ struct video_format_t
         unsigned rpu_present : 1;
         unsigned el_present : 1;
         unsigned bl_present : 1;
+        unsigned bl_signal_compatibility_id : 4;
+        unsigned md_compression : 2;
     } dovi;
     uint32_t i_cubemap_padding; /**< padding in pixels of the cube map faces */
 };
@@ -518,8 +563,11 @@ VLC_API video_transform_t video_format_GetTransform(video_orientation_t src, vid
  */
 VLC_API bool video_format_IsSimilar( const video_format_t *, const video_format_t * );
 
-/** Checks whether the video formats have the same chroma and mask */
-VLC_API bool video_format_IsSameChroma( const video_format_t *, const video_format_t * );
+/** Checks whether the video formats have the same chroma */
+static inline bool video_format_IsSameChroma( const video_format_t *f1, const video_format_t *f2 )
+{
+    return f1->i_chroma == f2->i_chroma;
+}
 
 /**
  * It prints details about the given video_format_t
@@ -549,9 +597,6 @@ struct subs_format_t
      * all gettext recognized shorts can be used */
     char *psz_encoding;
 
-
-    int  i_x_origin; /**< x coordinate of the subtitle. 0 = left */
-    int  i_y_origin; /**< y coordinate of the subtitle. 0 = top */
 
     struct
     {

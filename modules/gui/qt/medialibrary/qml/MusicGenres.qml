@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQml.Models
 
@@ -96,22 +95,6 @@ MainViewLoader {
         indexes: indexesFlat ? selectionModel.selectedIndexesFlat
                              : selectionModel.selectedIndexes
         indexesFlat: !!selectionModel.selectedIndexesFlat
-    }
-
-    /*
-     *define the initial position/selection
-     * This is done on activeFocus rather than Component.onCompleted because selectionModel.
-     * selectedGroup update itself after this event
-     */
-    onActiveFocusChanged: {
-        if (activeFocus && genreModel.count > 0 && !selectionModel.hasSelection) {
-            let initialIndex = 0
-            if (currentIndex !== -1)
-                initialIndex = currentIndex
-
-            selectionModel.select(genreModel.index(initialIndex, 0), ItemSelectionModel.ClearAndSelect)
-            currentItem.currentIndex = initialIndex
-        }
     }
 
     MLContextMenu {

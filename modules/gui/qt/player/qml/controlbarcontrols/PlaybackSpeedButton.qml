@@ -38,7 +38,7 @@ PopupIconToolButton {
     AccessibleCompat.id: "playbackSpeedButton"
 
     popup.contentItem: PlaybackSpeed {
-        colorContext.palette: root.colorContext.palette
+        id: playbackSpeed
 
         Navigation.parentItem: root
 
@@ -47,6 +47,20 @@ PopupIconToolButton {
 
         onRadioButtonClicked: {
             root.popup.close()
+        }
+    }
+
+    Connections {
+        target: root.popup
+
+        property int openingFocusReason: Qt.OtherFocusReason
+
+        function onAboutToShow() {
+            openingFocusReason = root.focusReason
+        }
+
+        function onOpened() {
+            Helpers.enforceFocus(playbackSpeed.slider, openingFocusReason)
         }
     }
 
@@ -78,8 +92,7 @@ PopupIconToolButton {
         }
     }
 
-    // TODO: Qt bug 6.2: QTBUG-103604
-    DoubleClickIgnoringItem {
+    Item {
         anchors.fill: parent
 
         z: -1

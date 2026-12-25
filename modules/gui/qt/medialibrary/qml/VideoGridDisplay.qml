@@ -18,7 +18,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQml.Models
 
 import VLC.MediaLibrary
@@ -53,18 +52,6 @@ Widgets.ExpandGridItemView {
     // reimplement function to show "Info Panel" in grid view for the model index data
     function isInfoExpandPanelAvailable(modelIndexData) {
         return true
-    }
-
-    // Events
-
-    // NOTE: Define the initial position and selection. This is done on activeFocus rather
-    //       than Component.onCompleted because selectionModel.selectedGroup update itself
-    //       after this event.
-    onActiveFocusChanged: {
-        if (!activeFocus || model.count === 0 || selectionModel.hasSelection)
-            return;
-
-        resetFocus() // restores initialIndex
     }
 
     // Connections
@@ -128,7 +115,8 @@ Widgets.ExpandGridItemView {
         // Animations
 
         Behavior on opacity {
-            OpacityAnimator {
+            // NOTE: Do not use `OpacityAnimator` here, interrupting the fade stalls the UI (QTBUG-151700).
+            NumberAnimation {
                 duration: VLCStyle.duration_short
             }
         }

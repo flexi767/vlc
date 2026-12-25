@@ -117,6 +117,12 @@ vlc_modules += {
     'plugin_dir' : 'demux',
 }
 
+vlc_modules += {
+    'name' : 'psmf',
+    'sources' : files('psmf.c'),
+    'plugin_dir' : 'demux',
+}
+
 # libmodplug
 libmodplug_dep = dependency('libmodplug', version: ['>= 0.8.4', '!= 0.8.8'],
     required: get_option('libmodplug'))
@@ -395,14 +401,21 @@ vlc_modules += {
 
 # TS demux
 aribb24_dep = dependency('aribb24', version: '>= 1.0.1', required: get_option('aribb24'))
-libdvbpsi_dep = dependency('libdvbpsi', version: '>= 1.2.0', required: get_option('libdvbpsi'))
 
-libdvbpsi_c_args = []
-libdvbcsa_dep = dependency('dvbcsa', required: get_option('dvbcsa'))
+# libdvbcsa 1.1.0 does not install a pkg-config file: look for the library too
+dvbcsa_opt = get_option('dvbcsa')
+libdvbcsa_dep = dependency('dvbcsa', required: dvbcsa_opt.enabled() ? false : dvbcsa_opt)
+if not libdvbcsa_dep.found()
+    libdvbcsa_dep = cc.find_library('dvbcsa', has_headers: 'dvbcsa/dvbcsa.h',
+                                    required: dvbcsa_opt)
+endif
 if libdvbcsa_dep.found()
     if cc.has_function('dvbcsa_decrypt', dependencies: [libdvbcsa_dep]) and \
        cc.check_header('dvbcsa/dvbcsa.h', dependencies: [libdvbcsa_dep])
-        libdvbpsi_c_args += ['-DHAVE_DVBCSA']
+        libdvbcsa_dep = declare_dependency(
+            dependencies: libdvbcsa_dep,
+            compile_args: '-DHAVE_DVBCSA',
+        )
     endif
 endif
 
@@ -438,7 +451,7 @@ if libdvbpsi_dep.found()
             '../codec/opus_header.c',
         ),
         'dependencies' : [libdvbpsi_dep, aribb24_dep, libdvbcsa_dep],
-        'c_args' : [libdvbpsi_c_args, arrib24_define],
+        'c_args' : arrib24_define,
         'plugin_dir' : 'demux',
     }
 endif
@@ -456,7 +469,7 @@ vlc_modules += {
 # sid
 sid_dep = dependency('libsidplay2', required: get_option('sid'))
 if cpp.check_header('sidplay/builders/resid.h', dependencies: sid_dep)
-resid_dep = cpp.find_library('resid-builder', dirs: contrib_libdir)
+resid_dep = cpp.find_library('resid-builder', dirs: contrib_libdir, required: get_option('sid'))
 vlc_modules += {
     'name' : 'sid',
     'sources' : files('sid.cpp'),
@@ -684,6 +697,15 @@ vlc_modules += {
     'dependencies' : [socket_libs, m_lib, z_dep, gcrypt_dep],
     'link_with' : vlc_http_lib,
     'plugin_dir' : 'demux',
+}
+
+vlc_modules += {
+    'name' : 'ytdl',
+    'sources' : files('ytdl.c'),
+    'c_args' : host_system == 'windows' ? '-DEXEEXT=".exe"' : '-DEXEEXT=""',
+    'link_with' : vlc_json_lib,
+    'plugin_dir' : 'demux',
+    'enabled' : host_system not in ['android', 'emscripten']
 }
 
 # noseek demux

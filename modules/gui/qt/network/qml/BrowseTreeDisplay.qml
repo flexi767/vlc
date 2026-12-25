@@ -56,16 +56,16 @@ Widgets.PageExt {
         search: root.search
 
         Navigation.parentItem: root
-        Navigation.downItem: loader
+        Navigation.downAction: function() {
+            loader.setCurrentItemFocus(Qt.TabFocusReason)
+        }
 
         onBrowse: (tree, reason) => root.browse(tree, reason)
         onHomeButtonClicked: (reason) => root.homeButtonClicked(reason)
     }
 
-    MainViewLoader {
+    contentItem: MainViewLoader {
         id: loader
-
-        anchors.fill: parent
 
         isSearchable: true
 
@@ -117,9 +117,9 @@ Widgets.PageExt {
 
             coverProvider: function(index, data) {
                 const fallbackImage = SVGColorImage.colorize(data.artworkFallback)
-                    .background(networkDragItem.colorContext.bg.secondary)
-                    .color1(networkDragItem.colorContext.fg.primary)
-                    .accent(networkDragItem.colorContext.accent)
+                    .background(Theme.bg.secondary)
+                    .color1(Theme.fg.primary)
+                    .accent(Theme.accent)
                     .uri()
 
                 return {
@@ -151,6 +151,8 @@ Widgets.PageExt {
 
             Widgets.ExpandGridItemView {
                 id: gridView
+
+                focus: true
 
                 basePictureWidth: VLCStyle.gridCover_network_width
                 basePictureHeight: VLCStyle.gridCover_network_height
@@ -323,10 +325,10 @@ Widgets.PageExt {
 
                 background: Rectangle {
                     // NOTE: This is necessary because MainViewLoader may position this indicator over the shown header when height is small.
-                    border.color: emptyLabel.colorContext.border
+                    border.color: emptyLabel.Theme.border
                     border.pixelAligned: (radius < Number.EPSILON)
                     radius: VLCStyle.dp(6, VLCStyle.scale)
-                    color: emptyLabel.colorContext.bg.primary
+                    color: emptyLabel.Theme.bg.primary
                     opacity: 0.8
                 }
 

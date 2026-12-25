@@ -15,7 +15,6 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
-import QtQuick.Controls
 import QtQuick
 import QtQml.Models
 import QtQuick.Layouts
@@ -150,11 +149,7 @@ Widgets.PageExt {
         model: artistModel
     }
 
-    RowLayout {
-        anchors.fill: parent
-        anchors.leftMargin: root.leftPadding
-        anchors.rightMargin: root.rightPadding
-
+    contentItem: RowLayout {
         visible: artistModel.count > 0
 
         spacing: 0
@@ -164,7 +159,7 @@ Widgets.PageExt {
 
             property bool _sidebarInitialyPositioned: false
 
-            property int maximumWidth: root.width / 2
+            property int maximumWidth: Math.max(minimumWidth, root.width / 2)
             property int minimumWidth: VLCStyle.colWidth(1) + VLCStyle.column_spacing
 
             model: artistModel
@@ -292,7 +287,7 @@ Widgets.PageExt {
             Layout.fillHeight: true
 
             implicitWidth: VLCStyle.border
-            color: artistList.colorContext.separator
+            color: artistList.Theme.separator
             visible: artistList.visible
         }
 
@@ -323,6 +318,8 @@ Widgets.PageExt {
     }
 
     Widgets.EmptyLabelButton {
+        parent: root // Can't parent to layout content item due to anchoring
+        anchors.verticalCenterOffset: parent.header?.height ?? 0
         anchors.centerIn: parent
 
         visible: !artistModel.loading && (artistModel.count <= 0)

@@ -119,7 +119,7 @@ bool CompositorWayland::makeMainInterface(MainCtx* mainCtx, std::function<void(Q
         connect(quickViewPtr, &QWindow::widthChanged, this, &CompositorWayland::adjustQuickWindowMask, Qt::UniqueConnection);
         connect(quickViewPtr, &QWindow::heightChanged, this, &CompositorWayland::adjustQuickWindowMask, Qt::UniqueConnection);
 
-        const auto waylandWindow = dynamic_cast<QNativeInterface::Private::QWaylandWindow *>(quickViewPtr->handle());
+        const auto waylandWindow = quickViewPtr->nativeInterface<QNativeInterface::Private::QWaylandWindow>();
         assert(waylandWindow);
         const QMargins margins(margin, margin, margin, margin);
         waylandWindow->setCustomMargins(margins);
@@ -160,6 +160,11 @@ void CompositorWayland::unloadGUI()
 {
     //needs to be released before the window
     m_interfaceWindowHandler.reset();
+
+#ifdef QT_WAYLAND_HAS_CUSTOM_MARGIN_SUPPORT
+    disconnect(m_qmlView.get(), &QWindow::widthChanged, this, &CompositorWayland::adjustQuickWindowMask);
+    disconnect(m_qmlView.get(), &QWindow::heightChanged, this, &CompositorWayland::adjustQuickWindowMask);
+#endif
 
     //at this point we need to unload the QML content but the window still need to
     //be valid as it may still be used by the vout window.

@@ -60,16 +60,9 @@ extern "C" char **environ;
 #include <QList>
 #include <QTranslator>
 
-#if __has_include(<rhi/qrhi.h>) // Qt 6.6
+#if __has_include(<rhi/qrhi.h>) // Qt 6.6, but requires private headers.
 #define RHI_HEADER_AVAILABLE
 #include <rhi/qrhi.h>
-#elif __has_include(<QtGui/private/qrhi_p.h>) && \
-      QT_VERSION >= QT_VERSION_CHECK(6, 4, 0) // `QRhi::probe()` is available since Qt 6.4
-#define RHI_HEADER_AVAILABLE
-#include <QtGui/private/qrhi_p.h>
-#include <QtGui/private/qrhigles2_p.h> // for `QRhiGles2InitParams`
-#endif
-#ifdef RHI_HEADER_AVAILABLE
 #include <QOffscreenSurface>
 #include <QThreadPool>
 #include <QThread>
@@ -100,9 +93,9 @@ extern "C" char **environ;
 #include "dialogs/help/help.hpp"     /* Launch Update */
 #include "util/dismiss_popup_event_filter.hpp"
 #include "maininterface/compositor.hpp"
+#include "maininterface/mainui.hpp"
 #include "util/vlctick.hpp"
 #include "util/shared_input_item.hpp"
-#include "util/model_recovery_agent.hpp"
 #include "util/vlcqtmessagehandler.hpp"
 #include "network/networkmediamodel.hpp"
 #include "network/devicesourceprovider.hpp"
@@ -205,6 +198,12 @@ static void ShowDialog   ( intf_thread_t *, int, int, intf_dialog_args_t * );
 #define RECENTPLAY_FILTER_LONGTEXT N_( "Regular expression used to filter " \
         "the recent items played in the player." )
 
+#define SLIDERCOL_TEXT N_( "Define the colors of the legacy volume slider" )
+#define SLIDERCOL_LONGTEXT N_( "Define the colors of the legacy volume slider\n" \
+                       "By specifying the 12 numbers separated by a ';'\n" \
+            "Default is '255;255;255;20;226;20;255;176;15;235;30;20'\n" \
+            "An alternative can be '30;30;50;40;40;100;50;50;160;150;150;255'")
+
 #define QT_MODE_TEXT N_( "Selection of the starting mode and look" )
 #define QT_MODE_LONGTEXT N_( "Start VLC with:\n" \
                              " - normal mode\n"  \
@@ -250,7 +249,7 @@ static void ShowDialog   ( intf_thread_t *, int, int, intf_dialog_args_t * );
 #define VOLUME_MAX_TEXT N_( "Maximum Volume displayed" )
 
 #define AUTORAISE_ON_PLAYBACK_TEXT N_( "When to raise the interface" )
-#define AUTORAISE_ON_PLAYBACK_LONGTEXT N_( "This option allows the interface to be raised automatically " \
+#define AUTORAISE_ON_PLAYBACK_LONGTEXT N_( "This option allows the interface to be shown and raised automatically " \
     "when a video/audio playback starts, or never." )
 
 #define QT_CLIENT_SIDE_DECORATION_TEXT N_( "Enable window titlebar" )
@@ -295,7 +294,7 @@ static void ShowDialog   ( intf_thread_t *, int, int, intf_dialog_args_t * );
 #define PIP_MODE_LONGTEXT N_( "Picture-in-picture mode allows playing video contained in a smaller area so that the interface remains usable." )
 
 #define ACCENT_COLOR_TEXT N_( "Accent color" )
-#define ACCENT_COLOR_LONGTEXT N_( "Adjusts the accent color, special values are 'default' and 'system' (requires Qt 6.6) ." )
+#define ACCENT_COLOR_LONGTEXT N_( "Adjusts the accent color, special values are 'default' and 'system'." )
 
 static const int initial_prefs_view_list[] = { 0, 1, 2 };
 static const char *const initial_prefs_view_list_texts[] =
@@ -437,7 +436,8 @@ vlc_module_begin ()
     add_bool( "qt-error-dialogs", true, ERROR_TEXT,
               nullptr )
 
-    add_obsolete_string( "qt-slider-colours")
+    add_string( "qt-slider-colours", "153;210;153;20;210;20;255;199;15;245;39;29",
+                SLIDERCOL_TEXT, SLIDERCOL_LONGTEXT )
 
     add_bool( "qt-privacy-ask", true, PRIVACY_TEXT, nullptr )
         change_private ()
@@ -868,6 +868,12 @@ static void *Thread( void *obj )
 #endif
     Q_INIT_RESOURCE( shaders );
 
+    // Qt Widgets uses shaders with RHI, which is
+    // enabled with `QT_WIDGETS_RHI`. Currently the
+    // shaders are pre-baked, so we don't need to
+    // require Qt shader tools when building qtbase.
+    Q_INIT_RESOURCE( gui_shaders );
+
     // NOTE:  Qt declarative 6.8.0 initializes scenegraph_shaders,
     //        but not scenegraph_curve_shaders. Curve shaders
     //        are used in particular cases even when curve
@@ -902,10 +908,6 @@ static void *Thread( void *obj )
     QApplication::setAttribute( Qt::AA_DontCheckOpenGLContextThreadAffinity );
     QQuickWindow::setDefaultAlphaBuffer(true);
 
-#if defined(QT_STATIC) || defined(__APPLE__)
-    QQuickStyle::setStyle(QLatin1String("Basic"));
-#endif
-
     /* Start the QApplication here */
     QApplication app( argc, argv );
     app.setProperty("initialStyle", app.style()->name());
@@ -939,7 +941,13 @@ static void *Thread( void *obj )
             (void)o;
             if (e->type() == QEvent::Quit)
             {
-             DialogsProvider::getInstance(m_intf)->quit();
+                DialogsProvider* dp = DialogsProvider::getInstance();
+                if (!dp) {
+                    //dialog provider is already dead, quit
+                    libvlc_Quit( vlc_object_instance(m_intf) );
+                    return true;
+                }
+                dp->quit();
                 return true;
             }
             return false;
@@ -1166,69 +1174,79 @@ static void *Thread( void *obj )
         // settings value can be string (ini file), do not use `typeId()`:
         if (graphicsApiValue.isValid() && Q_LIKELY(graphicsApiValue.canConvert<int>()))
         {
-            // A cached (by then) valid graphics api is found, use it:
-            QQuickWindow::setGraphicsApi(static_cast<QSGRendererInterface::GraphicsApi>(graphicsApiValue.value<int>()));
-            if (p_intf->mainSettings->value(graphicsApiRhiSoftwareKey).value<bool>())
-                enableRhiSoftwareRenderer();
 
-            // Asynchronous re-probe to see if the cached graphics api is still applicable.
-            // If not, QQuickWindow is going to emit scene graph error, and the application is
-            // likely going to terminate. However, when the user starts the application again
-            // there will not be an error thanks to this. We can not prevent the error, as
-            // it is decided to not make compositor initializaation wait to not reduce the startup
-            // speed. Startup time is defined as the time it takes to start playing the initial
-            // item. Currently the player waits for the interface, and QQuickWindow initialization
-            // is therefore not enforced to be synchronous (`QWindow::setVisible(true)` which
-            // initializes the scene graph thus rhi is asynchronous).
+            //some part of the probing needs to be executed on the GUI thread and some part will be ran in a background thread,
+            //so we defer the execution of this once the app is started. We can't start the task directly as qApp isn't set yet
+            //and there are scenarios where the main loop will never be run.
+            QMetaObject::invokeMethod(&app, [&](){
+                // A cached (by then) valid graphics api is found, use it:
+                QQuickWindow::setGraphicsApi(static_cast<QSGRendererInterface::GraphicsApi>(graphicsApiValue.value<int>()));
+                if (p_intf->mainSettings->value(graphicsApiRhiSoftwareKey).value<bool>())
+                    enableRhiSoftwareRenderer();
 
-            class RhiProbeTask : public AsyncTask<QPair<QSGRendererInterface::GraphicsApi, bool>>
-            {
-            public:
-                RhiProbeTask() = default;
+                // Asynchronous re-probe to see if the cached graphics api is still applicable.
+                // If not, QQuickWindow is going to emit scene graph error, and the application is
+                // likely going to terminate. However, when the user starts the application again
+                // there will not be an error thanks to this. We can not prevent the error, as
+                // it is decided to not make compositor initializaation wait to not reduce the startup
+                // speed. Startup time is defined as the time it takes to start playing the initial
+                // item. Currently the player waits for the interface, and QQuickWindow initialization
+                // is therefore not enforced to be synchronous (`QWindow::setVisible(true)` which
+                // initializes the scene graph thus rhi is asynchronous).
 
-                QPair<QSGRendererInterface::GraphicsApi, bool> execute() override
+                class RhiProbeTask : public AsyncTask<QPair<QSGRendererInterface::GraphicsApi, bool>>
                 {
-                    return probeRhi();
+                public:
+                    RhiProbeTask() = default;
+
+                    QPair<QSGRendererInterface::GraphicsApi, bool> execute() override
+                    {
+                        return probeRhi();
+                    }
+
+                    //prevent the main loop (qApp) from exiting until the task is complete
+                    //the lock is taken on RhiProbeTask creation which occurs in the main loop
+                    QEventLoopLocker m_applocker;
+                };
+
+                const auto rhiProbeTask = QPointer(new RhiProbeTask);
+                QObject::connect(rhiProbeTask, &BaseAsyncTask::result, qApp, [rhiProbeTask, settings = QPointer(p_intf->mainSettings)]() {
+                    // We can not use `QQuickWindow::setGraphicsApi()` here, as QQuickWindow
+                    // may have already tried to initialize the scene graph hence rhi. If the
+                    // cached graphics api is not optimal or not available anymore, the next
+                    // startup will use the refreshed value. That's the best we can do here
+                    // without forcing QQuickWindow to wait (hence delaying startup).
+                    assert(settings);
+                    const QPair<QSGRendererInterface::GraphicsApi, bool> rhiResult = rhiProbeTask->takeResult();
+                    settings->setValue(graphicsApiKey, static_cast<int>(rhiResult.first));
+                    settings->setValue(graphicsApiRhiSoftwareKey, rhiResult.second);
+                    settings->sync();
+                    qApp->setProperty(asyncRhiProbeCompletedProperty, true);
+                    qDebug() << "Asynchronous rhi re-probe completed. Graphics api (QSGRendererInterface::GraphicsApi):"
+                             << rhiResult.first
+                             << "Prefer software renderer:"
+                             << rhiResult.second;
+                    rhiProbeTask->abandon();
+                }, Qt::QueuedConnection);
+
+                const auto globalThreadPool = QThreadPool::globalInstance();
+                assert(globalThreadPool);
+
+                if (graphicsApiValue.toInt() == QSGRendererInterface::OpenGL)
+                {
+                    // Due to asynchronous probing, we need to set the default
+                    // format before the main interface window's (`::create()`)
+                    // is called. Since previous probe result succeeded with
+                    // OpenGL and required version, we can assume that the there
+                    // will be again a compatible OpenGL format, rather than
+                    // storing and re-using the version (considering that it
+                    // takes negligible time to re-create the compatible format):
+                    if (const auto format = createCompatibleOpenGLFormat()) /* [[likely]] */
+                        QSurfaceFormat::setDefaultFormat(*format);
                 }
-            };
 
-            const auto rhiProbeTask = QPointer(new RhiProbeTask);
-            QObject::connect(rhiProbeTask, &BaseAsyncTask::result, qApp, [rhiProbeTask, settings = QPointer(p_intf->mainSettings)]() {
-                // We can not use `QQuickWindow::setGraphicsApi()` here, as QQuickWindow
-                // may have already tried to initialize the scene graph hence rhi. If the
-                // cached graphics api is not optimal or not available anymore, the next
-                // startup will use the refreshed value. That's the best we can do here
-                // without forcing QQuickWindow to wait (hence delaying startup).
-                assert(settings);
-                const QPair<QSGRendererInterface::GraphicsApi, bool> rhiResult = rhiProbeTask->takeResult();
-                settings->setValue(graphicsApiKey, static_cast<int>(rhiResult.first));
-                settings->setValue(graphicsApiRhiSoftwareKey, rhiResult.second);
-                settings->sync();
-                qApp->setProperty(asyncRhiProbeCompletedProperty, true);
-                qDebug() << "Asynchronous rhi re-probe completed. Graphics api (QSGRendererInterface::GraphicsApi):"
-                         << rhiResult.first
-                         << "Prefer software renderer:"
-                         << rhiResult.second;
-                rhiProbeTask->abandon();
+                rhiProbeTask->start(*globalThreadPool, -1);
             }, Qt::QueuedConnection);
-
-            const auto globalThreadPool = QThreadPool::globalInstance();
-            assert(globalThreadPool);
-
-            if (graphicsApiValue.toInt() == QSGRendererInterface::OpenGL)
-            {
-                // Due to asynchronous probing, we need to set the default
-                // format before the main interface window's (`::create()`)
-                // is called. Since previous probe result succeeded with
-                // OpenGL and required version, we can assume that the there
-                // will be again a compatible OpenGL format, rather than
-                // storing and re-using the version (considering that it
-                // takes negligible time to re-create the compatible format):
-                if (const auto format = createCompatibleOpenGLFormat()) /* [[likely]] */
-                    QSurfaceFormat::setDefaultFormat(*format);
-            }
-
-            rhiProbeTask->start(*globalThreadPool, -1);
         }
         else
         {
@@ -1271,32 +1289,23 @@ static void *Thread( void *obj )
 
     app.setDesktopFileName( PACKAGE );
 
-    DialogErrorModel::getInstance( p_intf );
-    VLCDialogModel::getInstance( p_intf );
+    DialogErrorModel::createInstance( p_intf );
+    VLCDialogModel::createInstance( p_intf );
+    MediaSourceCache::createInstance();
 
     /* Initialize the Dialog Provider and the Main Input Manager */
-    DialogsProvider::getInstance( p_intf );
-    p_intf->p_mainPlayerController = new PlayerController(p_intf);
-    p_intf->p_mainPlaylistController = new vlc::playlist::PlaylistController(p_intf->p_playlist);
+    DialogsProvider::createInstance( p_intf );
+    p_intf->p_mainPlayerController = MainPlayerController::createInstance(p_intf);
+    p_intf->p_mainPlaylistController = vlc::playlist::MainPlaylistController::createInstance(p_intf->p_playlist);
 
-    std::optional playlistModelRecoveryAgent = std::unique_ptr<ModelRecoveryAgent>();
-    QMetaObject::invokeMethod(&app, [&playlistModelRecoveryAgent, settings = QPointer(p_intf->mainSettings), mpc = QPointer(p_intf->p_mainPlaylistController)]() {
-        if (Q_UNLIKELY(!playlistModelRecoveryAgent)) // std::optional is nullopt, reset() was already called
-            return;
-        if (Q_UNLIKELY(!settings || !mpc))
-            return;
-        try {
-            playlistModelRecoveryAgent = std::make_unique<ModelRecoveryAgent>(settings.get(),
-                                                                              QStringLiteral("Playlist"),
-                                                                              mpc.get());
-        } catch (...){ }
-    }, Qt::QueuedConnection);
+    /* extensions are loaded lazily by the manager */
+    ExtensionsManager::createInstance( p_intf );
 
     /* Create the normal interface in non-DP mode */
 #ifdef _WIN32
-    p_intf->p_mi = new MainCtxWin32(p_intf);
+    p_intf->p_mi = MainCtx::createInstance<MainCtxWin32>(p_intf);
 #else
-    p_intf->p_mi = new MainCtx(p_intf);
+    p_intf->p_mi = MainCtx::createInstance(p_intf);
 #endif
 
     if( !p_intf->b_isDialogProvider )
@@ -1389,7 +1398,7 @@ static void *Thread( void *obj )
         if (!ret)
         {
             msg_Err(p_intf, "unable to create main interface");
-            delete p_intf->p_mi;
+            MainCtx::killInstance();
             p_intf->p_mi = nullptr;
             //process deleteLater events as the main loop will never run
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -1433,12 +1442,22 @@ static void *Thread( void *obj )
 
     /* Last settings */
     app.setQuitOnLastWindowClosed( false );
+    app.setQuitLockEnabled( false );
 
     /* Loads and tries to apply the preferred QStyle */
 #define QTSTYLE_KEY "MainWindow/QtStyle"
     QString s_style = getSettings()->value( QTSTYLE_KEY, "" ).toString();
     if( s_style.compare("") != 0 )
     {
+#ifdef _WIN32
+        if( QOperatingSystemVersion::current() < QOperatingSystemVersion::Windows10 &&
+            s_style == QLatin1String("windows11") )
+        {
+            // Windows 11 style is broken on Windows < 10:
+            getSettings()->remove( QTSTYLE_KEY );
+        }
+        else
+#endif
         if ( !QApplication::setStyle( s_style ) )
         {
             // With VLC 3.0 we provide the Fusion style, but not with VLC 4.0.
@@ -1455,7 +1474,6 @@ static void *Thread( void *obj )
 
     msg_Dbg( p_intf, "QApp exec() finished" );
 
-    playlistModelRecoveryAgent.reset();
     return ThreadCleanup( p_intf, CLEANUP_APP_TERMINATED );
 }
 
@@ -1495,7 +1513,7 @@ static void *ThreadCleanup( qt_intf_t *p_intf, CleanupReason cleanupReason )
 
     //destroy MainCtx, Compositor shouldn't not use MainCtx after `unloadGUI`
     if (p_intf->p_mi) {
-        delete p_intf->p_mi;
+        MainCtx::killInstance();
         p_intf->p_mi = nullptr;
     }
 
@@ -1503,23 +1521,20 @@ static void *ThreadCleanup( qt_intf_t *p_intf, CleanupReason cleanupReason )
     {
         p_intf->p_compositor.reset();
 
+        // the QML engines are destroyed along with the compositor
+        MainUI::clearPendingQMLTypes();
+
         delete p_intf->mainSettings;
         p_intf->mainSettings = nullptr;
     }
 
     /* Destroy the main playlist controller */
-    if (p_intf->p_mainPlaylistController)
-    {
-        delete p_intf->p_mainPlaylistController;
-        p_intf->p_mainPlaylistController = nullptr;
-    }
+    vlc::playlist::MainPlaylistController::killInstance();
+    p_intf->p_mainPlaylistController = nullptr;
 
     /* Destroy the main InputManager */
-    if (p_intf->p_mainPlayerController)
-    {
-        delete p_intf->p_mainPlayerController;
-        p_intf->p_mainPlayerController = nullptr;
-    }
+    MainPlayerController::killInstance();
+    p_intf->p_mainPlayerController = nullptr;
 
     /* Delete the application automatically */
     return NULL;

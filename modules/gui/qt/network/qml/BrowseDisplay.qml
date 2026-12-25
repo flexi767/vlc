@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQml.Models
 import QtQml
 
@@ -104,13 +103,11 @@ Widgets.PageLoader {
 
             title: folderModel.name
 
-            BrowseDeviceView {
+            contentItem: BrowseDeviceView {
                 property var sortModel: [
                     { text: qsTr("Alphabetic"), criteria: "name" },
                     { text: qsTr("Url"),        criteria: "mrl"  }
                 ]
-
-                anchors.fill: parent
 
                 displayMarginBeginning: root.displayMarginBeginning
                 displayMarginEnd: root.displayMarginEnd
@@ -149,10 +146,8 @@ Widgets.PageLoader {
                 { text: qsTr("Url"),        criteria: "mrl"  }
             ]
 
-            BrowseDeviceView {
+            contentItem: BrowseDeviceView {
                 id: viewDevice
-
-                anchors.fill: parent
 
                 displayMarginBeginning: root.displayMarginBeginning
                 displayMarginEnd: root.displayMarginEnd

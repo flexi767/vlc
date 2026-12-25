@@ -17,7 +17,6 @@
  *****************************************************************************/
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Templates as T
 
 import VLC.Widgets
@@ -46,6 +45,6 @@ ProgressBarExt {
 
         font.pixelSize: VLCStyle.fontSize_large
         font.weight: Font.Normal
-        color: theme.fg.primary
+        color: control.Theme.fg.primary
     }
 }

@@ -21,6 +21,7 @@ import QtQuick.Window
 import VLC.MainInterface
 import VLC.Style
 import VLC.Util
+import VLC.Widgets
 
 Item {
     id: root
@@ -31,6 +32,17 @@ Item {
     // so that layering is not used for the view,
     // which results lower memory consumption:
     property alias backgroundColor: backgroundRect.color
+
+    // Set this property to `true` if beneath the
+    // target Qt Quick Scene has uniform background.
+    // In other words, when background color is not
+    // opaque, but it has nothing to blend in to.
+    // This is an optimization hint that eliminates
+    // layering, which helps lowering video memory
+    // consumption. This property does not have an
+    // effect if `enforceClipping` is set, since then
+    // layering is necessary:
+    property bool uniformBackdrop: false
 
     property Item sourceItem
 
@@ -48,21 +60,21 @@ Item {
     property real fadeSize: VLCStyle.margin_normal
 
     // Display scale may be a fractional size, but textures can not. Pixel aligned
-    // aligns the visual size to the nearest multiple of number, depending on
-    // the window/screen fraction, so that the layer texture can be displayed
-    // without stretching. For example, if the display scale is 1.25, the
-    // visual size would be aligned up to the nearest multiple of 4. Note that
-    // using this property is going to make the visual to deviate from the
-    // size intended, which may increase greatly depending on the fraction
-    // of the display scale. Also note that if the QML item size is fractional
-    // itself, it is ceiled regardless of the display scale or this property.
+    // aligns the visual size up to a whole number of device pixels, so that the
+    // layer texture can be displayed without stretching. For example, if the
+    // display scale is 1.6, a visual size of 101 would be aligned up to 101.25
+    // (162 device pixels). Note that using this property is going to make the
+    // visual to deviate from the size intended, by less than one device pixel.
+    // Also note that if this property is not set and the QML item size is
+    // fractional, it is ceiled regardless of the display scale.
+    // This property is not relevant when `useLayering` is not set.
     property bool pixelAlignedForDPR: true
 
     readonly property bool effectCompatible: (GraphicsInfo.shaderType === GraphicsInfo.RhiShader)
 
     readonly property bool implicitClipping: !!_shaderEffect?.visible
 
-    property bool useLayering: effectCompatible && (enforceClipping || backgroundColor.a < 1.0)
+    property bool useLayering: effectCompatible && (enforceClipping || (!uniformBackdrop && backgroundColor.a < 1.0))
 
     // Sometimes `Item::clip` may not be suitable to use with item views,
     // this includes, but not limited to, when display margins are set.
@@ -109,26 +121,28 @@ Item {
         visible: !!root._shaderEffectSource?.visible && (color.a > 0.0)
     }
 
-    // Fading edge effect provider when background is opaque:
-    // This is an optimization, because layering is not used.
-    component FadingEdgeRectangleForOpaqueBackground : Rectangle {
-        id: fadingEdgeRectangle
+    // Fading edge effect provider when layering is not used:
+    // This is an optimization, as layering requires an intermediate texture.
+    component FadingEdgeMaskForBackground : FadingEdgeMask {
+        id: fadingEdgeMask
 
         implicitHeight: root.fadeSize
         implicitWidth: root.fadeSize
 
-        // NOTE: `OpacityAnimator` updates the opacity once the animation finishes.
-        visible: (opacity > 0.0 || enabled) && !root.useLayering
+        visible: supported && (opacity > 0.0 || enabled) && !root.useLayering
 
         opacity: enabled ? 1.0 : 0.0
 
-        // Animating opacity is expected to be less expensive than animating gradient stop.
+        color: root.backgroundColor
+
+        // Animating opacity is expected to be less expensive than updating the uniforms.
         Behavior on opacity {
             id: opacityBehavior
 
             enabled: false
 
-            OpacityAnimator {
+            // NOTE: Do not use `OpacityAnimator` here, interrupting the fade stalls the UI (QTBUG-151700).
+            NumberAnimation {
                 duration: VLCStyle.duration_short
                 easing.type: Easing.InOutSine
             }
@@ -138,32 +152,7 @@ Item {
             // This is used to prevent animating at initialization:
             MainCtx.setTimeout(() => {
                 opacityBehavior.enabled = true
-            }, 50, [], fadingEdgeRectangle)
-        }
-
-        required property color colorStop0
-        required property color colorStop1
-
-        // FIXME: Qt 6.2 switching orientation within `Gradient` is problematic
-        gradient: (root.orientation === Qt.Horizontal) ? horizontalGradient
-                                                       : verticalGradient
-
-        Gradient {
-            id: horizontalGradient
-
-            orientation: Gradient.Horizontal
-
-            GradientStop { position: 0.0; color: fadingEdgeRectangle.colorStop0; }
-            GradientStop { position: 1.0; color: fadingEdgeRectangle.colorStop1; }
-        }
-
-        Gradient {
-            id: verticalGradient
-
-            orientation: Gradient.Vertical
-
-            GradientStop { position: 0.0; color: fadingEdgeRectangle.colorStop0; }
-            GradientStop { position: 1.0; color: fadingEdgeRectangle.colorStop1; }
+            }, 50, [], fadingEdgeMask)
         }
     }
 
@@ -178,7 +167,7 @@ Item {
             bottomMargin: (root.orientation === Qt.Vertical ? -root.endMargin : 0)
         }
 
-        FadingEdgeRectangleForOpaqueBackground {
+        FadingEdgeMaskForBackground {
             anchors {
                 top: parent.top
                 left: parent.left
@@ -188,11 +177,10 @@ Item {
             }
 
             enabled: root.enableBeginningFade
-            colorStop0: root.backgroundColor
-            colorStop1: "transparent"
+            edge: (root.orientation === Qt.Horizontal) ? Qt.LeftEdge : Qt.TopEdge
         }
 
-        FadingEdgeRectangleForOpaqueBackground {
+        FadingEdgeMaskForBackground {
             anchors {
                 bottom: parent.bottom
                 right: parent.right
@@ -202,8 +190,7 @@ Item {
             }
 
             enabled: root.enableEndFade
-            colorStop0: "transparent"
-            colorStop1: root.backgroundColor
+            edge: (root.orientation === Qt.Horizontal) ? Qt.RightEdge : Qt.BottomEdge
         }
     }
 
@@ -218,7 +205,7 @@ Item {
             anchors.left: parent.left
 
             property real eDPR: MainCtx.effectiveDevicePixelRatio(Window.window) || 1.0
-            readonly property int alignNumber: pixelAlignedForDPR ? Helpers.denominatorForFloat(eDPR) : 1
+            readonly property real alignDPR: pixelAlignedForDPR ? eDPR : 1.0
 
             Connections {
                 target: MainCtx
@@ -228,8 +215,16 @@ Item {
                 }
             }
 
-            implicitWidth: Helpers.alignUp((parent.width + (root.orientation === Qt.Horizontal ? (root.beginningMargin + root.endMargin) : 0)), alignNumber)
-            implicitHeight: Helpers.alignUp((parent.height + (root.orientation === Qt.Vertical ? (root.beginningMargin + root.endMargin) : 0)), alignNumber)
+            implicitWidth: Helpers.alignUpAtScale((parent.width + (root.orientation === Qt.Horizontal ? (root.beginningMargin + root.endMargin) : 0)), alignDPR)
+            implicitHeight: Helpers.alignUpAtScale((parent.height + (root.orientation === Qt.Vertical ? (root.beginningMargin + root.endMargin) : 0)), alignDPR)
+
+            // Before Qt 6.12, Qt derives the texture size from the ceiled logical size, which does
+            // not match the device pixel aligned size above when it is fractional (QTBUG-149373):
+            Binding on textureSize {
+                when: MainCtx.qtVersion() < MainCtx.qtVersionCheck(6, 12, 0)
+                value: Qt.size(Math.round(shaderEffectSource.width * shaderEffectSource.eDPR),
+                               Math.round(shaderEffectSource.height * shaderEffectSource.eDPR))
+            }
 
             // When `live` is set, Qt releases the layer when `sourceItem` becomes `null`. For that reason
             // we do not need to set `parent` to null. The important thing is to get rid  of the layer

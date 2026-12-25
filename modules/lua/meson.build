@@ -108,7 +108,6 @@ if lua_dep.found() and get_option('lua').allowed()
     '../../share/lua/playlist/katsomo.lua',
     '../../share/lua/playlist/koreus.lua',
     '../../share/lua/playlist/lelombrik.lua',
-    '../../share/lua/playlist/mpora.lua',
     '../../share/lua/playlist/newgrounds.lua',
     '../../share/lua/playlist/pinkbike.lua',
     '../../share/lua/playlist/rockbox_fm_presets.lua',
@@ -116,7 +115,6 @@ if lua_dep.found() and get_option('lua').allowed()
     '../../share/lua/playlist/vimeo.lua',
     '../../share/lua/playlist/vocaroo.lua',
     '../../share/lua/playlist/twitch.lua',
-    '../../share/lua/playlist/zapiks.lua',
     '../../share/lua/sd/fmc.lua',
     '../../share/lua/sd/jamendo.lua',
   )

@@ -19,7 +19,6 @@
  *****************************************************************************/
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml.Models
 
@@ -90,9 +89,7 @@ Widgets.PageExt {
     }
 
 
-    FocusScope {
-
-        anchors.fill:  parent
+    contentItem: FocusScope {
 
         MLPlaylistModel {
             id: model

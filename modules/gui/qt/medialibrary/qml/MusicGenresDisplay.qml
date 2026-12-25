@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQml.Models
 import VLC.MainInterface
 import VLC.MediaLibrary
@@ -52,10 +51,8 @@ Widgets.PageLoader {
             title: qsTr("Genres")
 
             /* List View */
-            MusicGenres {
+            contentItem: MusicGenres {
                 id: genresView
-
-                anchors.fill: parent
 
                 focus: true
 
@@ -87,10 +84,8 @@ Widgets.PageLoader {
             title: qsTr("Genres - %1").arg(genreName)
 
             /* List View */
-            MusicAlbums {
+            contentItem: MusicAlbums {
                 id: albumsView
-
-                anchors.fill: parent
 
                 focus: true
 

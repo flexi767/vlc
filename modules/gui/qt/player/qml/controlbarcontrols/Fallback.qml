@@ -18,34 +18,57 @@
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls
+import QtQuick.Templates as T
 
 import VLC.MainInterface
 import VLC.Widgets as Widgets
 import VLC.Util
 import VLC.Style
 
-Control {
+T.Control {
+    id: root
+
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            implicitContentWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             implicitContentHeight + topPadding + bottomPadding)
+
     padding: VLCStyle.focus_border
 
     Keys.priority: Keys.AfterItem
     Keys.onPressed: (event) => Navigation.defaultKeyAction(event)
 
+    property int type: Fallback.NotFound
+
     property bool paintOnly: false
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-        colorSet: ColorContext.View
+    enum Type {
+        NotFound,
+        Broken
     }
 
+    Theme.colorSet: Theme.View
+    Theme.focused: root.visualFocus
+
     background: Widgets.AnimatedBackground {
-        enabled: theme.initialized
-        border.color: visualFocus ? theme.visualFocus : Qt.alpha(theme.visualFocus, 0.0)
+        enabled: root.Theme.initialized
+        border.color: visualFocus ? root.Theme.visualFocus : Qt.alpha(root.Theme.visualFocus, 0.0)
     }
 
     contentItem: Widgets.MenuLabel {
-        text: qsTr("WIDGET\nNOT\nFOUND")
+        text: {
+            switch (root.type) {
+            case Fallback.NotFound:
+                return qsTr("WIDGET\nNOT\nFOUND")
+            case Fallback.Broken:
+                return qsTr("BROKEN\nWIDGET")
+            default:
+                return qsTr("N/A")
+            }
+        }
+
+        elide: Text.ElideNone
         horizontalAlignment: Text.AlignHCenter
-        color: theme.fg.primary
+        color: root.Theme.fg.primary
     }
 }

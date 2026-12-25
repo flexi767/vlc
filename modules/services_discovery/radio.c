@@ -32,6 +32,7 @@
 #include <string.h>
 #include <vlc_interrupt.h>
 #include <ctype.h>
+#include <errno.h>
 
 #define DEFAULT_BASE_URL "https://radio.videolan.org/"
 #define MRL_PREFIX "radio://"
@@ -214,10 +215,13 @@ static int csv_parser_get_field_index(csv_parser *parser, const char *field_name
     return -1; // Field not found
 }
 
-static csv_parser *csv_parser_init(void *data, char *psz_url, int max_fields)
+/* empty (optional) is set when the answer is empty, which isn't a failure: NULL is returned as there's no header */
+static csv_parser *csv_parser_init(void *data, char *psz_url, int max_fields, bool *empty)
 {
 
     services_discovery_t *p_sd = (services_discovery_t *)data;
+    if (empty)
+        *empty = false;
 
     csv_parser *parser = malloc(sizeof(csv_parser));
     if (!parser)
@@ -254,6 +258,9 @@ static csv_parser *csv_parser_init(void *data, char *psz_url, int max_fields)
     parser->header_line = vlc_stream_ReadLine(parser->stream);
     if (!parser->header_line)
     {
+        uint64_t size;
+        if (empty && vlc_stream_GetSize(parser->stream, &size) == VLC_SUCCESS && size == 0)
+            *empty = true;
         free(parser->fields);
         free(parser->header_fields);
         vlc_stream_Delete(parser->stream);
@@ -275,6 +282,30 @@ static csv_parser *csv_parser_init(void *data, char *psz_url, int max_fields)
     parser->fields_count = header_fields_count;
 
     return parser;
+}
+
+/* Radio Browser's CSV API serializes missing optional values as "null". */
+static bool FieldHasValue(csv_parser *parser, int index)
+{
+    return index >= 0 && parser->fields[index] != NULL &&
+           parser->fields[index][0] != '\0' &&
+           strcmp(parser->fields[index], "null") != 0;
+}
+
+static void SetMetaFromField(input_item_t *item, csv_parser *parser, int index, vlc_meta_type_t type)
+{
+    if (!FieldHasValue(parser, index))
+        return;
+
+    input_item_SetMeta(item, type, parser->fields[index]);
+}
+
+static void SetMetaExtraFromField(input_item_t *item, csv_parser *parser, int index, const char *name)
+{
+    if (!FieldHasValue(parser, index))
+        return;
+
+    input_item_SetMetaExtra(item, name, parser->fields[index]);
 }
 
 static void *Run(void *data)
@@ -299,7 +330,7 @@ static void *Run(void *data)
 
     vlc_interrupt_set(p_sys->interrupt);
 
-    csv_parser *parser = csv_parser_init(p_sd, countries_endpoint, CSV_MAX_FIELDS);
+    csv_parser *parser = csv_parser_init(p_sd, countries_endpoint, CSV_MAX_FIELDS, NULL);
     free(countries_endpoint);
     if (!parser)
     {
@@ -308,6 +339,7 @@ static void *Run(void *data)
     }
     int name_index = csv_parser_get_field_index(parser, "name");
     int iso_3166_1_index = csv_parser_get_field_index(parser, "iso_3166_1");
+    int stationcount_index = csv_parser_get_field_index(parser, "stationcount");
 
     if (name_index < 0 || iso_3166_1_index < 0)
     {
@@ -347,6 +379,7 @@ static void *Run(void *data)
         char flag[256];
         snprintf(flag, sizeof(flag), "https://flags.videolan.org/%s/flat/64.png", parser->fields[iso_3166_1_index]);
         input_item_SetMeta(country_node, vlc_meta_ArtworkURL, flag);
+        SetMetaExtraFromField(country_node, parser, stationcount_index, "stationcount");
 
         services_discovery_AddItem(p_sd, country_node);
     }
@@ -391,30 +424,6 @@ static void Close(vlc_object_t *p_this)
     free(p_sys);
 }
 
-/* Radio Browser's CSV API serializes missing optional values as "null". */
-static bool FieldHasValue(csv_parser *parser, int index)
-{
-    return index >= 0 && parser->fields[index] != NULL &&
-           parser->fields[index][0] != '\0' &&
-           strcmp(parser->fields[index], "null") != 0;
-}
-
-static void SetMetaFromField(input_item_t *item, csv_parser *parser, int index, vlc_meta_type_t type)
-{
-    if (!FieldHasValue(parser, index))
-        return;
-
-    input_item_SetMeta(item, type, parser->fields[index]);
-}
-
-static void SetMetaExtraFromField(input_item_t *item, csv_parser *parser, int index, const char *name)
-{
-    if (!FieldHasValue(parser, index))
-        return;
-
-    input_item_SetMetaExtra(item, name, parser->fields[index]);
-}
-
 static int ReadDirectory(stream_t *p_access, input_item_node_t *p_node)
 {
     access_sys_t *p_sys = p_access->p_sys;
@@ -424,30 +433,67 @@ static int ReadDirectory(stream_t *p_access, input_item_node_t *p_node)
         return VLC_EGENERIC;
     }
 
-    // Make sure the location is TWO characters, because empty countrycode will cause this moudle to load "ALL" stations
-    if (strlen(p_access->psz_location) != 2)
+    /* The location is a TWO characters country code, because an empty one would load "ALL" the stations.
+     * "<code>" lists all the stations of the country, "<code>?offset=<n>" a single page of STATIONS_PAGE_SIZE
+     * stations from the n-th one, so that a client can show the first stations before the next ones are fetched:
+     * the node is only sent to the client once this function returns.
+     * n counts the server's records from 0, including the ones skipped here (no name or no URL): a page can list
+     * fewer than STATIONS_PAGE_SIZE stations, the next one still starts at n + STATIONS_PAGE_SIZE. */
+    const char *location = p_access->psz_location;
+    if (strlen(location) < 2 || !isalpha((unsigned char)location[0]) || !isalpha((unsigned char)location[1]))
+    {
+        return VLC_EGENERIC;
+    }
+    const char country_code[3] = { location[0], location[1], '\0' };
+
+    size_t offset = 0;
+    bool single_page = false;
+    if (location[2] == '?')
+    {
+        const char *value = location + 3;
+        char *end;
+        if (strncmp(value, "offset=", 7) != 0 || !isdigit((unsigned char)value[7]))
+        {
+            return VLC_EGENERIC;
+        }
+        errno = 0;
+        unsigned long long parsed = strtoull(value + 7, &end, 10);
+        if (*end != '\0' || errno == ERANGE || parsed > SIZE_MAX)
+        {
+            return VLC_EGENERIC;
+        }
+        offset = (size_t)parsed;
+        single_page = true;
+    }
+    else if (location[2] != '\0')
     {
         return VLC_EGENERIC;
     }
 
-    size_t offset = 0;
+    // Only a failure on the first page is an error: the stations of the previous pages are kept otherwise
+    bool first_page = true;
     for (;;)
     {
         char *stations_endpoint;
         if (asprintf(&stations_endpoint,
                      "%scsv/stations/bycountrycodeexact/%s?hidebroken=true&order=votes&reverse=true&limit=%zu&offset=%zu",
-                     p_sys->base_url, p_access->psz_location,
+                     p_sys->base_url, country_code,
                      (size_t)STATIONS_PAGE_SIZE, offset) < 0)
         {
             return VLC_ENOMEM;
         }
 
-        csv_parser *parser = csv_parser_init(p_access, stations_endpoint, CSV_MAX_FIELDS);
+        bool empty;
+        csv_parser *parser = csv_parser_init(p_access, stations_endpoint, CSV_MAX_FIELDS, &empty);
         free(stations_endpoint);
 
         if (!parser)
         {
-            return offset == 0 ? VLC_EGENERIC : VLC_SUCCESS;
+            /* An empty answer is a page past the last station, not a failure: the client gets an empty node,
+             * which also clears the stations of a previous browsing of the same page */
+            if (empty)
+                return VLC_SUCCESS;
+            return first_page ? VLC_EGENERIC : VLC_SUCCESS;
         }
 
         int name_index = csv_parser_get_field_index(parser, "name");
@@ -458,11 +504,15 @@ static int ReadDirectory(stream_t *p_access, input_item_node_t *p_node)
         int language_index = csv_parser_get_field_index(parser, "language");
         int codec_index = csv_parser_get_field_index(parser, "codec");
         int bitrate_index = csv_parser_get_field_index(parser, "bitrate");
+        int votes_index = csv_parser_get_field_index(parser, "votes");
+        int clickcount_index = csv_parser_get_field_index(parser, "clickcount");
+        int state_index = csv_parser_get_field_index(parser, "state");
+        int countrycode_index = csv_parser_get_field_index(parser, "countrycode");
         if (name_index < 0 || url_index < 0)
         {
             msg_Err(p_access, "Missing required fields in station data");
             csv_parser_free(parser);
-            return offset == 0 ? VLC_EGENERIC : VLC_SUCCESS;
+            return first_page ? VLC_EGENERIC : VLC_SUCCESS;
         }
 
         size_t rows = 0;
@@ -499,19 +549,24 @@ static int ReadDirectory(stream_t *p_access, input_item_node_t *p_node)
             SetMetaFromField(station_item, parser, tags_index, vlc_meta_Genre);
             SetMetaFromField(station_item, parser, language_index, vlc_meta_Language);
 
-            SetMetaExtraFromField(station_item, parser, codec_index, "Codec");
-            SetMetaExtraFromField(station_item, parser, bitrate_index, "Bitrate (kb/s)");
+            SetMetaExtraFromField(station_item, parser, codec_index, "codec");
+            SetMetaExtraFromField(station_item, parser, bitrate_index, "bitrate");
+            SetMetaExtraFromField(station_item, parser, votes_index, "votes");
+            SetMetaExtraFromField(station_item, parser, clickcount_index, "clickcount");
+            SetMetaExtraFromField(station_item, parser, state_index, "state");
+            SetMetaExtraFromField(station_item, parser, countrycode_index, "countrycode");
 
             input_item_node_AppendItem(p_node, station_item);
             input_item_Release(station_item);
         }
         csv_parser_free(parser);
 
-        if (killed || rows < STATIONS_PAGE_SIZE)
+        if (single_page || killed || rows < STATIONS_PAGE_SIZE)
         {
             break;
         }
         offset += rows;
+        first_page = false;
     }
     return VLC_SUCCESS;
 }

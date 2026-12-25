@@ -85,7 +85,7 @@ MessagesDialog::MessagesDialog( qt_intf_t *_p_intf)
                                          QDialogButtonBox::RejectRole );
 
     /* Error messages */
-    DialogErrorModel *errors = DialogErrorModel::getInstance<false>();
+    DialogErrorModel *errors = DialogErrorModel::getInstance();
     connect( errors, &DialogErrorModel::countChanged, this, &MessagesDialog::errorsCountChanged );
     for(int i=0; i<errors->count(); i++)
         addError(i);
@@ -167,7 +167,7 @@ void MessagesDialog::updateConfig()
 }
 
 void MessagesDialog::addError(int row){
-    DialogErrorModel *errors = DialogErrorModel::getInstance<false>();
+    DialogErrorModel *errors = DialogErrorModel::getInstance();
 
     QPlainTextEdit * errorsList = ui.errors;
 
@@ -202,7 +202,7 @@ void MessagesDialog::addError(int row){
 }
 
 void MessagesDialog::errorsCountChanged(){
-    DialogErrorModel *errors = DialogErrorModel::getInstance(p_intf);
+    DialogErrorModel *errors = DialogErrorModel::getInstance();
     addError(errors->count() - 1);
 }
 
@@ -214,7 +214,7 @@ void MessagesDialog::filterMessages()
 
     while( block.isValid() )
     {
-        block.setVisible( matchFilter( block.text().toLower() ) );
+        block.setVisible( matchFilter( block.text() ) );
         block = block.next();
     }
 
@@ -232,7 +232,7 @@ bool MessagesDialog::matchFilter( const QString& text )
 {
     const QString& filter = ui.filterEdit->text();
 
-    if( filter.isEmpty() || text.contains( filter.toLower() ) )
+    if( filter.isEmpty() || text.contains( filter, Qt::CaseInsensitive ) )
         return true;
     return false;
 }
@@ -296,7 +296,12 @@ void MessagesDialog::sinkMessage( const MsgEvent *msg )
 
     /* Pass the new message thru the filter */
     QTextBlock b = messages->document()->lastBlock();
-    b.setVisible( matchFilter( b.text() ) );
+    const bool visible = matchFilter( b.text() );
+    if( b.isVisible() != visible )
+    {
+        b.setVisible( visible );
+        messages->document()->markContentsDirty( b.position(), b.length() );
+    }
 
     if ( b_autoscroll ) messages->ensureCursorVisible();
 }

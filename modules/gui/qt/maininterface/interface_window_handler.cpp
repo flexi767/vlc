@@ -154,7 +154,7 @@ InterfaceWindowHandler::InterfaceWindowHandler(qt_intf_t *_p_intf, MainCtx* main
     connect(this, &InterfaceWindowHandler::kc_pressed,
             m_mainCtx, &MainCtx::kc_pressed);
 
-    const auto dem = DialogErrorModel::getInstance<false>(); // expected to be already created
+    const auto dem = DialogErrorModel::getInstance(); // expected to be already created
     assert(dem);
     connect(dem, &DialogErrorModel::rowsInserted, this, [w = QPointer(m_window)]() {
         if (Q_LIKELY(w))
@@ -316,12 +316,10 @@ bool InterfaceWindowHandler::eventFilter(QObject*, QEvent* event)
         event->ignore();
         return true;
     }
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     case QEvent::DevicePixelRatioChange:
     {
         m_mainCtx->intfDevicePixelRatioChanged();
     }
-#endif
 
     default:
         break;
@@ -344,18 +342,20 @@ void InterfaceWindowHandler::onVideoEmbedChanged(bool embed)
 }
 
 
-void InterfaceWindowHandler::toggleWindowVisibility()
+void InterfaceWindowHandler::toggleWindowVisibility(bool _requestActivate)
 {
     switch ( m_window->visibility() )
     {
     case QWindow::Hidden:
         /* If hidden, show it */
         setInterfaceShown();
-        requestActivate();
+        if (_requestActivate)
+            requestActivate();
         break;
     case QWindow::Minimized:
         setInterfaceNormal();
-        requestActivate();
+        if (_requestActivate)
+            requestActivate();
         break;
     default:
         setInterfaceHiden();
@@ -364,7 +364,7 @@ void InterfaceWindowHandler::toggleWindowVisibility()
 }
 
 
-void InterfaceWindowHandler::setInterfaceVisible(bool visible)
+void InterfaceWindowHandler::setInterfaceVisible(bool visible, bool _requestActivate)
 {
     if (visible)
     {
@@ -372,14 +372,17 @@ void InterfaceWindowHandler::setInterfaceVisible(bool visible)
         {
         case QWindow::Hidden:
             setInterfaceShown();
+            if (_requestActivate)
+                requestActivate();
             break;
         case QWindow::Minimized:
             setInterfaceNormal();
+            if (_requestActivate)
+                requestActivate();
             break;
         default:
             break;
         }
-        requestActivate();
     }
     else
     {
@@ -401,6 +404,21 @@ void InterfaceWindowHandler::setInterfaceFullScreen( bool fs )
 
 void InterfaceWindowHandler::setRaise()
 {
+    assert(m_window);
+
+    switch ( m_window->visibility() )
+    {
+    case QWindow::Hidden:
+        /* If hidden, show it */
+        setInterfaceShown();
+        break;
+    case QWindow::Minimized:
+        setInterfaceNormal();
+        break;
+    default:
+        break;
+    }
+
     requestActivate();
     m_window->raise();
 }
@@ -432,7 +450,7 @@ void InterfaceWindowHandler::setInterfaceHiden()
         // type() == WaylandCompositor is not used because any video embedding methodology may
         // depend on window resources:
         const bool ret = qGuiApp->platformName().startsWith(QLatin1String("wayland")) &&
-                         dynamic_cast<vlc::CompositorVideo*>(intf->p_compositor.get());
+                         (intf->p_compositor && (intf->p_compositor->type() != vlc::Compositor::DummyCompositor));
         if (ret)
             msg_Warn(intf, "In this configuration, the interface window can not get hidden.");
         return ret;

@@ -399,22 +399,26 @@ int foo() { return my_array[0]; }
             aarch64)
                 HAVE_WIN64="1"
                 WINDOWS_ARCH="arm64"
+                MANIFEST_ARCH="arm64"
                 PROGRAMFILES="PROGRAMFILES64"
                 LDFLAGS="${LDFLAGS} -Wl,--high-entropy-va -Wl,--image-base,0x140000000"
             ;;
             amd64|x86_64)
                 HAVE_WIN64="1"
                 WINDOWS_ARCH="x64"
+                MANIFEST_ARCH="amd64"
                 PROGRAMFILES="PROGRAMFILES64"
                 LDFLAGS="${LDFLAGS} -Wl,--high-entropy-va -Wl,--image-base,0x140000000"
                 X86ASMFLAGS="-f win64"
             ;;
             armv7)
                 WINDOWS_ARCH="arm"
+                MANIFEST_ARCH="arm"
                 PROGRAMFILES="PROGRAMFILES"
             ;;
             i?86)
                 WINDOWS_ARCH="x86"
+                MANIFEST_ARCH="x86"
                 PROGRAMFILES="PROGRAMFILES"
                 X86ASMFLAGS="-f win32"
                 X86ASMDEFS="${X86ASMDEFS} -DPREFIX"
@@ -425,6 +429,7 @@ int foo() { return my_array[0]; }
             ;;
         esac
         AC_SUBST([WINDOWS_ARCH])
+        AC_SUBST([MANIFEST_ARCH])
         AC_SUBST([PROGRAMFILES])
 
     fi
@@ -511,6 +516,25 @@ AS_IF([test -n "${GC_SECTIONS_LDFLAGS}"],
     [AC_MSG_RESULT([${GC_SECTIONS_LDFLAGS}])],
     [AC_MSG_RESULT([none])])
 AC_SUBST([GC_SECTIONS_LDFLAGS])
+
+AC_ARG_ENABLE([split-sections],
+     AS_HELP_STRING([--split-sections],
+                    [Split compiled sections and remove unused ones (default enabled)]))
+AS_IF([test "${enable_split_sections}" != "no" ], [
+  AS_IF([test -z "${GC_SECTIONS_LDFLAGS}"], [
+    AS_IF([test -n "${enable_split_sections}"], [
+      AC_MSG_ERROR([Split sections enabled but not supported by linker!])
+    ],[
+      AC_MSG_WARN([Split sections enabled but not supported by linker.])
+    ])
+  ],[
+    AX_APPEND_FLAG([${GC_SECTIONS_LDFLAGS}], [LDFLAGS])
+    AX_CHECK_COMPILE_FLAG([-fdata-sections -ffunction-sections], [
+        AX_APPEND_FLAG([-fdata-sections -ffunction-sections], [CFLAGS])
+        AX_APPEND_FLAG([-fdata-sections -ffunction-sections], [CXXFLAGS])
+    ])
+  ])
+])
 
 dnl WinRT
 AC_ARG_ENABLE([winstore_app],
@@ -847,7 +871,7 @@ dnl Check for system libs needed
 need_libc=false
 
 dnl Check for usual libc functions
-AC_CHECK_FUNCS([accept4 dup3 fcntl flock fstatat fstatvfs fork getmntent_r getenv getpwuid_r isatty memalign mkostemp mmap open_memstream newlocale pipe2 posix_fadvise qsort_r setlocale uselocale wordexp])
+AC_CHECK_FUNCS([accept4 dup3 fcntl flock fstatat fstatvfs fork getmntent_r getenv getpwuid_r getrandom isatty memalign mkostemp mmap open_memstream newlocale pipe2 posix_fadvise qsort_r setlocale uselocale wordexp])
 AC_REPLACE_FUNCS([aligned_alloc asprintf atof atoll dirfd fdopendir flockfile fsync getdelim getpid gmtime_r lfind lldiv localtime_r memrchr nrand48 poll posix_memalign readv recvmsg rewind sendmsg setenv strcasecmp strcasestr strdup strlcpy strndup strnlen strnstr strsep strtof strtok_r strtoll swab tdestroy tfind timegm timespec_get strverscmp vasprintf writev])
 AC_CHECK_FUNC(fdatasync,,
   [AC_DEFINE(fdatasync, fsync, [Alias fdatasync() to fsync() if missing.])
@@ -2481,7 +2505,6 @@ have_amf_scaler="no"
 AS_IF([test "$enable_amf_scaler" != "no"], [
   AC_CHECK_HEADERS([AMF/core/PropertyStorage.h AMF/components/HQScaler.h], [
     have_amf_scaler="yes"
-    AC_DEFINE(HAVE_AMF_SCALER, 1, AMD HQScaler supported)
   ])
 ])
 AM_CONDITIONAL([HAVE_AMF_SCALER], [test "${have_amf_scaler}" != "no"])
@@ -2892,6 +2915,9 @@ dnl Ubuntu Jammy (22.04 LTS) has 4.4, debian stable (trixie) has 7.1
 PKG_HAVE_WITH_MODULES([AVCODEC], [libavcodec >= 58.134.100 libavutil >= 56.70.100],
                        [libavcodec codec (default enabled)], [yes])
 
+PKG_HAVE_WITH_MODULES([SWRESAMPLE], [libswresample >= 6.1.100 libavutil >= 60.8.100],
+                       [libswresample channel mixer], [auto])
+
 dnl
 dnl libva needs avcodec
 dnl
@@ -3111,18 +3137,26 @@ AS_IF([test "${enable_vpx}" != "no"],[
         VLC_ADD_PLUGIN([vpx])
         VLC_ADD_CPPFLAGS([vpx], [${VPX_CFLAGS}])
         VLC_ADD_LIBS([vpx], [${VPX_LIBS}])
+        vpx_has_feature=no
         AC_CHECK_LIB([vpx],[vpx_codec_vp8_dx], [
             VLC_ADD_CPPFLAGS([vpx], [-DENABLE_VP8_DECODER])
+            vpx_has_feature=yes
         ], [], [${VPX_LIBS}])
         AC_CHECK_LIB([vpx],[vpx_codec_vp9_dx], [
             VLC_ADD_CPPFLAGS([vpx], [-DENABLE_VP9_DECODER])
+            vpx_has_feature=yes
         ], [], [${VPX_LIBS}])
         AC_CHECK_LIB([vpx],[vpx_codec_vp8_cx], [
             VLC_ADD_CPPFLAGS([vpx], [-DENABLE_VP8_ENCODER])
+            vpx_has_feature=yes
         ], [], [${VPX_LIBS}])
         AC_CHECK_LIB([vpx],[vpx_codec_vp9_cx], [
             VLC_ADD_CPPFLAGS([vpx], [-DENABLE_VP9_ENCODER])
+            vpx_has_feature=yes
         ], [], [${VPX_LIBS}])
+        AS_IF([test "${enable_vpx}" = "yes" && test "${vpx_has_feature}" = "no" ],[
+            AC_MSG_ERROR([libvpx does not link with any feature])
+        ])
     ], [
     AS_IF([test "${enable_vpx}" = "yes"],[
         AC_MSG_ERROR([libvpx 1.5.0 or higher was not found])
@@ -4254,7 +4288,7 @@ have_qt_gtk="no"
 have_qt_qtest="no"
 have_qt_quick_test="no"
 have_qt_gui_private="no"
-have_qt65="no"
+have_qt_quick_private="no"
 have_qt_zstd="no"
 have_fxc="no"
 have_qt_xcb="no"
@@ -4296,7 +4330,7 @@ AS_IF([test "${enable_qt}" != "no"], [
     QT_PATHS="${QMAKE6} -qtconf ${with_qtconf}"
   ])
 
-  QT_MINIMUM_VERSION=6.2
+  QT_MINIMUM_VERSION=6.8
   AC_MSG_CHECKING([Qt is at least ${QT_MINIMUM_VERSION}])
   QT_VERSION_CORE="$(${QT_PATHS}          -query QT_VERSION 2>/dev/null)"
   QT_MINIMUM_MAJ=$(echo ${QT_MINIMUM_VERSION} | cut -d "." -f -1)
@@ -4308,10 +4342,6 @@ AS_IF([test "${enable_qt}" != "no"], [
     have_qt="no"
   ],[
     AC_MSG_RESULT([(${QT_VERSION_CORE}) yes])
-
-  AS_IF([test "${QT_VERSION_MAJ:-0}" -gt "6" || (test "${QT_VERSION_MAJ:-0}" = "6" && test "${QT_VERSION_MIN:-0}" -ge "5")], [
-    have_qt65="yes"
-  ], [])
 
   QT_BIN_DIRECTORY="$(${QT_PATHS}         -query QT_HOST_BINS 2>/dev/null)"
   AC_MSG_NOTICE([using ${QT_PATHS}])
@@ -4366,6 +4396,8 @@ AS_IF([test "${enable_qt}" != "no"], [
       QT_LIBEXEC_DIRECTORY="$(${QT_PATHS}     -query QT_HOST_LIBEXECS 2>/dev/null)"
       QT_QML_LIBEXEC_DIRECTORY=${QT_LIBEXEC_DIRECTORY}
       QT_SHADERTOOLS_BIN_DIRECTORY=${QT_BIN_DIRECTORY}
+      QT_ARCHDATA_DIRECTORY="$(${QT_PATHS} -query QT_INSTALL_ARCHDATA 2>/dev/null )"
+      QT_QML_DIRECTORY="$(${QT_PATHS} -query QT_INSTALL_QML 2>/dev/null )"
 
       dnl check native in contribs and keep the full path if found there
       AC_PATH_PROGS(MOC, [moc], moc, ["${QT_LIBEXEC_DIRECTORY}"])
@@ -4379,6 +4411,10 @@ AS_IF([test "${enable_qt}" != "no"], [
       AC_PATH_PROGS(QMLCACHEGEN, [qmlcachegen], no, ["${QT_QML_LIBEXEC_DIRECTORY}"])
       AS_IF([test "${QMLCACHEGEN}" = "no"], [
           AC_MSG_WARN([qmlcachegen not found])
+      ])
+      AC_PATH_PROGS(QMLTYPEREGISTRAR, [qmltyperegistrar], no, ["${QT_QML_LIBEXEC_DIRECTORY}"])
+      AS_IF([test "${QMLTYPEREGISTRAR}" = "no"], [
+          AC_MSG_WARN([qmltyperegistrar not found])
       ])
 
       AC_MSG_CHECKING([if required Qt plugins are installed with ${QMAKE6} and conf ${with_qtconf}])
@@ -4518,6 +4554,17 @@ AS_IF([test "${enable_qt}" != "no"], [
             ;;
       esac
 
+      AC_MSG_CHECKING([for Qt Quick private])
+      case $QT_CFLAGS in
+        *-DQT_QUICK_PRIVATE\ *)
+            AC_MSG_RESULT([yes])
+            have_qt_quick_private="yes"
+            ;;
+        *)
+            AC_MSG_RESULT([no])
+            ;;
+      esac
+
       dnl gtk theme provider
       PKG_CHECK_MODULES([GTK3], [gtk+-3.0 >= 3.20], [
         have_qt_gtk="yes"
@@ -4543,6 +4590,7 @@ AC_ARG_ENABLE([qt-qml-cache],
   AS_HELP_STRING([--disable-qt-qml-cache],
     [disable qml cache generation and basic error checking]))
 AM_CONDITIONAL([HAVE_QMLCACHEGEN], [test "${enable_qt_qml_cache}" != "no" && test "$QMLCACHEGEN" != "no"])
+AM_CONDITIONAL([HAVE_QMLTYPEREGISTRAR], [test "$QMLTYPEREGISTRAR" != "no"])
 
 AC_ARG_ENABLE([qt-qml-debug],
   AS_HELP_STRING([--enable-qt-qml-debug], [enable qml debugger]))
@@ -4551,25 +4599,17 @@ AM_CONDITIONAL(QT_QML_DEBUG, [test "${enable_qt_qml_debug}" = "yes"])
 AS_IF([test "${enable_qt}" != "no"], [
   ALIASES="${ALIASES} qvlc"
 ])
-AC_SUBST([QT_INDIRECT_LIBS])
+AC_SUBST([QT_ARCHDATA_DIRECTORY])
+AC_SUBST([QT_QML_DIRECTORY])
 AM_CONDITIONAL([ENABLE_QT], [test "$enable_qt" != "no"])
 AM_CONDITIONAL([HAVE_QT_GTK], [test "${have_qt_gtk}" = "yes"])
 AM_CONDITIONAL([HAVE_QT_QTEST], [test "${have_qt_qtest}" = "yes"])
 AM_CONDITIONAL([HAVE_QT_QUICK_TEST], [test "${have_qt_quick_test}" = "yes"])
 AM_CONDITIONAL([HAVE_QT_GUI_PRIVATE], [test "${have_qt_gui_private}" = "yes"])
+AM_CONDITIONAL([HAVE_QT_QUICK_PRIVATE], [test "${have_qt_quick_private}" = "yes"])
 AM_CONDITIONAL([HAVE_FXC], [test "${have_fxc}" = "yes"])
-AM_CONDITIONAL([HAVE_QT67], [test "${QT_VERSION_MAJ:-0}" -gt "6" || (test "${QT_VERSION_MAJ:-0}" = "6" && test "${QT_VERSION_MIN:-0}" -ge "7")])
-AM_CONDITIONAL([HAVE_QT65], [test "${have_qt65}" = "yes"])
 AM_CONDITIONAL([HAVE_QT_ZSTD], [test "${have_qt_zstd}" = "yes"])
 AM_CONDITIONAL([HAVE_QT_XCB], [test "${have_qt_xcb}" = "yes"])
-
-dnl
-dnl detect kde4-config patch (used for kde solids).
-dnl
-AC_ARG_VAR([KDE4_CONFIG], [kde4-config utility])
-AS_IF([test "x$KDE4_CONFIG" = "x"], [
-  KDE4_CONFIG="kde4-config"
-])
 
 dnl
 dnl Simple test for skins2 dependency
@@ -4636,6 +4676,16 @@ dnl  MacOS X gui module
 dnl
 AC_ARG_ENABLE([macosx],
   AS_HELP_STRING([--enable-macosx], [Mac OS X gui support (default enabled on Mac OS X)]))
+AC_ARG_ENABLE([macosx-ui-shaders],
+  AS_HELP_STRING([--disable-macosx-ui-shaders], [macOS UI Metal shaders (default: enabled if macOS UI is enabled)]),
+  [],
+  [
+    AS_IF([test -z "$enable_macosx"], [
+      AS_IF([test "${SYS}" = "darwin"], [enable_macosx_ui_shaders = "yes"])
+    ], [
+      enable_macosx_ui_shaders="$enable_macosx"
+    ])
+])
 enable_macosx_xctests="no"
 if test "${enable_macosx}" != "no" -a "${SYS}" = "darwin"
 then
@@ -4661,41 +4711,54 @@ then
   ])
 
   dnl
-  dnl If possible, use xcrun to find the right metal tool
+  dnl MacOS X gui module metal shaders
   dnl
 
-  AS_IF([test ! "${XCRUN}" = "no"], [
-    AC_MSG_CHECKING([for metal (using xcrun)])
-    METAL="$(eval $XCRUN --toolchain metal -f metal 2>/dev/null || eval $XCRUN -f metal 2>/dev/null || echo no)"
-    AC_MSG_RESULT([${METAL}])
-  ], [
-    AC_MSG_WARN([Looking for tools without using xcrun])
-  ])
+  AS_IF([test "${enable_macosx_ui_shaders}" != "no"], [
+    dnl Find Metal, first try xcrun, fallback to normal lookup
+    AS_IF([test ! "${XCRUN}" = "no"], [
+      AC_MSG_CHECKING([for metal (using xcrun)])
+      METAL="$(eval $XCRUN --toolchain metal -f metal 2>/dev/null || eval $XCRUN -f metal 2>/dev/null || echo no)"
+      AC_MSG_RESULT([${METAL}])
+    ], [
+      AC_MSG_WARN([Looking for tools without using xcrun])
+    ])
 
-  AS_IF([test "${METAL}" = "no"], [
-    AC_PATH_PROG(METAL, [metal], [no])
     AS_IF([test "${METAL}" = "no"], [
-      AC_MSG_ERROR([metal was not found, but is required for --enable-macosx])
+      AC_PATH_PROG([METAL], [metal], [no])
+      AS_IF([test "${METAL}" = "no"], [
+        AS_IF([test "${enable_macosx_ui_shaders}" = "yes"], [
+          AC_MSG_ERROR([metal was not found, required for macosx-ui-shaders])
+        ], [
+          AC_MSG_WARN([metal was not found, macosx-ui-shaders will be disabled])
+        ])
+        enable_macosx_ui_shaders="no"
+      ])
     ])
-  ])
 
-  dnl
-  dnl If possible, use xcrun to find the right metallib tool
-  dnl
+    dnl Find metallib, first try xcrun, fallback to normal lookup
+    AS_IF([test ! "${XCRUN}" = "no"], [
+      AC_MSG_CHECKING([for metallib (using xcrun)])
+      METALLIB="$(eval $XCRUN --toolchain metal -f metallib 2>/dev/null || eval $XCRUN -f metallib 2>/dev/null || echo no)"
+      AC_MSG_RESULT([${METALLIB}])
+    ], [
+      AC_MSG_WARN([Looking for tools without using xcrun])
+    ])
 
-  AS_IF([test ! "${XCRUN}" = "no"], [
-    AC_MSG_CHECKING([for metallib (using xcrun)])
-    METALLIB="$(eval $XCRUN --toolchain metal -f metallib 2>/dev/null || eval $XCRUN -f metallib 2>/dev/null || echo no)"
-    AC_MSG_RESULT([${METALLIB}])
-  ], [
-    AC_MSG_WARN([Looking for tools without using xcrun])
-  ])
-
-  AS_IF([test "${METALLIB}" = "no"], [
-    AC_PATH_PROG(METALLIB, [metallib], [no])
     AS_IF([test "${METALLIB}" = "no"], [
-      AC_MSG_ERROR([metallib was not found, but is required for --enable-macosx, try xcodebuild -downloadComponent MetalToolchain])
+      AC_PATH_PROG([METALLIB], [metallib], [no])
+      AS_IF([test "${METALLIB}" = "no"], [
+        AS_IF([test "${enable_macosx_ui_shaders}" = "yes"], [
+          AC_MSG_ERROR([metallib was not found, required for macosx-ui-shaders, try disabling or install it with: xcodebuild -downloadComponent MetalToolchain])
+        ], [
+          AC_MSG_WARN([metallib was not found, macosx-ui-shaders will be disabled])
+        ])
+        enable_macosx_ui_shaders="no"
+      ])
     ])
+  ])
+  AS_IF([test "${enable_macosx_ui_shaders}" != "no"], [
+    AC_DEFINE([ENABLE_MACOSX_UI_SHADERS], [1], [Define to 1 if macOS UI Metal shaders are enabled.])
   ])
 
   dnl
@@ -4742,24 +4805,8 @@ then
       enable_macosx_xctests="yes"
     ])
   ])
-
-  dnl
-  dnl  MacOS X gui module metal shaders
-  dnl
-  _enable_macosx_ui_shaders_default="yes"
-
-  AC_ARG_ENABLE([macosx-ui-shaders],
-    AS_HELP_STRING([--disable-macosx-ui-shaders], [Disable macOS UI Metal shaders (default: enabled if macOS UI is active)]),
-    [], [enable_macosx_ui_shaders="${_enable_macosx_ui_shaders_default}"]
-  )
-
-  if test "${enable_macosx_ui_shaders}" != "no"
-  then
-    dnl Tool checks for metal and metallib are already performed above if enable_macosx is true.
-    dnl We assume they are found if we reach this point and shaders are enabled.
-    AC_DEFINE([ENABLE_MACOSX_UI_SHADERS], [1], [Define to 1 if macOS UI Metal shaders are enabled.])
-  fi
 fi
+
 AM_CONDITIONAL([ENABLE_MACOSX_UI_SHADERS], [test "${enable_macosx_ui_shaders}" != "no" -a "${enable_macosx}" != "no" -a "${SYS}" = "darwin"])
 AM_CONDITIONAL([ENABLE_MACOSX_UI], [test "$enable_macosx" != "no" -a "${SYS}" = "darwin"])
 AM_CONDITIONAL([ENABLE_MACOSX_XCTESTS], [test "${enable_macosx_xctests}" = "yes"])
@@ -4976,51 +5023,18 @@ dnl libgcrypt
 dnl
 AC_ARG_ENABLE([libgcrypt],
   AS_HELP_STRING([--disable-libgcrypt], [gcrypt support (default enabled)]))
-AC_ARG_VAR([GCRYPT_CFLAGS], [C compiler flags for gcrypt])
-AC_ARG_VAR([GCRYPT_LIBS], [linker flags flags for gcrypt])
-
-# require libgcrypt >= 1.6.0
+have_gcrypt="no"
 AS_IF([test "${enable_libgcrypt}" != "no"], [
-  AC_CACHE_CHECK([for gcrypt 1.6.0 or later], [ac_cv_lib_gcrypt], [
-    VLC_SAVE_FLAGS
-    CFLAGS="${CFLAGS} ${GCRYPT_CFLAGS}"
-    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([
-[#include <gcrypt.h>
-#if GCRYPT_VERSION_NUMBER < 0x010600
-#error
-#endif]])], [
-      ac_cv_lib_gcrypt=yes
-    ], [
-      ac_cv_lib_gcrypt=no
-    ])
-    VLC_RESTORE_FLAGS
-  ])
-
-  AS_IF([test "${ac_cv_lib_gcrypt}" = "yes"], [
+  PKG_CHECK_MODULES([GCRYPT], [libgcrypt >= 1.8.5], [
+    have_gcrypt="yes"
     AC_DEFINE([HAVE_GCRYPT], 1, [Defined if having gcrypt])
-    PKG_CHECK_MODULES([GPGERROR], [gpg-error], [
-      have_gpg_error="yes"
-    ], [
-      have_gpg_error="no"
-    ])
   ], [
     AS_IF([test "${enable_libgcrypt}" = "yes"], [
-      AC_MSG_ERROR([libgcrypt version 1.6.0 or higher not found. Install libgcrypt or pass --disable-libgcrypt.])
+      AC_MSG_ERROR([libgcrypt version 1.8.5 or higher not found. Install libgcrypt or pass --disable-libgcrypt.])
     ])
   ])
 ])
-
-AS_IF([test -z "$GCRYPT_LIBS"], [
-  AS_IF([test "${have_gpg_error}" = "yes"],[
-    GCRYPT_LIBS="-lgcrypt ${GPGERROR_LIBS}"
-  ],[
-    GCRYPT_LIBS="-lgcrypt -lgpg-error"
-  ])
-])
-
-AC_SUBST([GCRYPT_CFLAGS])
-AC_SUBST([GCRYPT_LIBS])
-AM_CONDITIONAL([HAVE_GCRYPT], [test "${ac_cv_lib_gcrypt}" = "yes"])
+AM_CONDITIONAL([HAVE_GCRYPT], [test "${have_gcrypt}" = "yes"])
 
 dnl
 dnl TLS/SSL
@@ -5028,7 +5042,7 @@ dnl
 AC_ARG_ENABLE([gnutls],
   AS_HELP_STRING([--enable-gnutls], [GNU TLS TLS/SSL support (default enabled)]))
 AS_IF([test "${enable_gnutls}" != "no"], [
-  PKG_CHECK_MODULES(GNUTLS, [gnutls >= 3.5.0], [
+  PKG_CHECK_MODULES(GNUTLS, [gnutls >= 3.7.0], [
     VLC_ADD_PLUGIN([gnutls])
   ], [
     AS_IF([test -n "${enable_gnutls}"], [
@@ -5076,7 +5090,7 @@ AC_ARG_ENABLE([update-check],
   AS_HELP_STRING([--enable-update-check], [update checking system (default disabled)]))
 if test "${enable_update_check}" = "yes"
 then
- AS_IF([test "${ac_cv_lib_gcrypt}" != "yes"],[
+ AS_IF([test "${have_gcrypt}" != "yes"],[
     AC_MSG_ERROR([libgcrypt is required for update checking system]) ])
 fi
 AM_CONDITIONAL([UPDATE_CHECK], [test "${enable_update_check}" = "yes"])
@@ -5102,7 +5116,7 @@ dnl Libnotify notification plugin
 dnl
 PKG_ENABLE_MODULES_VLC([NOTIFY], [], [libnotify], [libnotify notification], [auto])
 
-PKG_ENABLE_MODULES_VLC([MEDIALIBRARY], [medialibrary], [medialibrary >= 0.13.0], (medialibrary support), [auto])
+PKG_ENABLE_MODULES_VLC([MEDIALIBRARY], [medialibrary], [medialibrary >= 0.15.0 medialibrary < 0.16.0], (medialibrary support), [auto])
 
 dnl
 dnl  Endianness check
@@ -5131,12 +5145,7 @@ fi
 soliddatadir=""
 AS_IF([test "${with_kde_solid}" != "no"], [
   AS_IF([test "${with_kde_solid}" = "yes"], [
-    dnl automatic detection of the path via KDE4_CONFIG
-    AS_IF([test -x "${KDE4_CONFIG}"], [
-      kde4datadir="`${KDE4_CONFIG} --install data`"
-    ])
-    AS_IF([test "x$kde4datadir" = "x"], [kde4datadir='${datadir}/kde4/apps'])
-    soliddatadir="${kde4datadir}/solid/actions"
+    soliddatadir='${datadir}/solid/actions'
   ], [
     soliddatadir="${with_kde_solid}"
   ])
@@ -5307,10 +5316,16 @@ AM_COND_IF([KDE_SOLID], [
 ])
 
 AM_COND_IF([HAVE_WIN32], [
+  PREFIX_PATH="vlc-${VERSION}/"
+  AC_SUBST([PREFIX_PATH])
+
   AC_CONFIG_FILES([
     extras/package/win32/NSIS/spad.nsi
     extras/package/win32/NSIS/vlc.win32.nsi
     extras/package/win32/msi/config.wxi
+    extras/package/win32/libvlc.dll.manifest
+    extras/package/win32/libvlccore.dll.manifest
+    extras/package/win32/vlc.exe.manifest
   ])
 ])
 

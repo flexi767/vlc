@@ -17,11 +17,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
 import QtQml.Models
-
 
 import VLC.MainInterface
 import VLC.Style
@@ -33,11 +31,7 @@ import VLC.Dialogs
 RowLayout {
     id: root
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-
-        colorSet: ColorContext.View
-    }
+    Theme.colorSet: Theme.View
 
     //FIXME make TrackMenuController a proper type (see TrackMenu)
     required property QtObject trackMenuController
@@ -107,12 +101,16 @@ RowLayout {
         }
     }
 
-    component TrackColumn: Container {
+    component TrackColumn: T.Container {
         // wrap the contentItem i.e Column into Container
         // so that we can get focusReason, also Container
         // is a FocusScope
         id: tracksListContainer
 
+        implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                                implicitContentWidth + leftPadding + rightPadding)
+        implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                                 implicitContentHeight + topPadding + bottomPadding)
 
         required property string title
         required property var tracksModel
@@ -149,7 +147,7 @@ RowLayout {
                    width: VLCStyle.margin_xxxsmall
 
                    height: tracksListContainer.height
-                   color: theme.border
+                   color: root.Theme.border
                }
             }
 
@@ -175,7 +173,7 @@ RowLayout {
                            - parent.rightPadding
 
                     text: tracksListContainer.title
-                    color: theme.fg.primary
+                    color: root.Theme.fg.primary
                 }
 
                 Widgets.IconTrackButton {
@@ -207,7 +205,7 @@ RowLayout {
                 focus: true
                 clip: !fadingEdge.implicitClipping && (height < contentHeight)
 
-                fadingEdge.backgroundColor: theme.bg.primary
+                fadingEdge.backgroundColor: root.Theme.bg.primary
 
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Track list")

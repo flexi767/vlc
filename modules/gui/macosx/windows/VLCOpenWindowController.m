@@ -381,7 +381,7 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
     // Delay this to allow the full animation to run inside the modal event loop
     dispatch_async(dispatch_get_main_queue(), ^{
         [_tabView selectTabViewItemWithIdentifier:identifier];
-        [_fileSubCheckbox setState: NSOffState];
+        [_fileSubCheckbox setState: NSControlStateValueOff];
     });
 
     NSModalResponse i_result = [NSApp runModalForWindow: self.window];
@@ -396,17 +396,17 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
 
 - (void)fetchMRLcreateOptionsAndStartPlayback
 {
-    NSMutableArray *options = [NSMutableArray array];
+    NSMutableArray<NSString *> *options = [NSMutableArray array];
     VLCOpenInputMetadata *inputMetadata = [[VLCOpenInputMetadata alloc] init];
     inputMetadata.MRLString = [self MRL];
 
-    if ([_fileSubCheckbox state] == NSOnState) {
+    if ([_fileSubCheckbox state] == NSControlStateValueOn) {
         [self addSubtitleOptionsToArray:options];
     }
-    if ([_fileCustomTimingCheckbox state] == NSOnState) {
+    if ([_fileCustomTimingCheckbox state] == NSControlStateValueOn) {
         [self addTimingOptionsToArray:options];
     }
-    if ([_outputCheckbox state] == NSOnState) {
+    if ([_outputCheckbox state] == NSControlStateValueOn) {
         [self addStreamOutputOptionsToArray:options];
     }
     if ([_fileSlaveCheckbox state] && _fileSlavePath)
@@ -426,10 +426,10 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
     [VLCMain.sharedInstance.playQueueController addPlayQueueItems:@[inputMetadata]];
 }
 
-- (void)addSubtitleOptionsToArray:(NSMutableArray *)options
+- (void)addSubtitleOptionsToArray:(NSMutableArray<NSString *> *)options
 {
     [options addObject: [NSString stringWithFormat: @"sub-file=%@", _subPath]];
-    if ([_fileSubOverrideCheckbox state] == NSOnState) {
+    if ([_fileSubOverrideCheckbox state] == NSControlStateValueOn) {
         [options addObject: [NSString stringWithFormat: @"sub-delay=%f", ([self fileSubDelay] * 10)]];
         [options addObject: [NSString stringWithFormat: @"sub-fps=%f", [self fileSubFps]]];
     }
@@ -439,7 +439,7 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
                          @"subsdec-align=%li", [_fileSubAlignPopup indexOfSelectedItem]]];
 }
 
-- (void)addTimingOptionsToArray:(NSMutableArray *)options
+- (void)addTimingOptionsToArray:(NSMutableArray<NSString *> *)options
 {
     NSInteger startTime = [NSString timeInSecondsFromStringWithColons:[_fileStartTimeTextField stringValue]];
     if (startTime > 0) {
@@ -452,13 +452,13 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
     }
 }
 
-- (void)addStreamOutputOptionsToArray:(NSMutableArray *)options
+- (void)addStreamOutputOptionsToArray:(NSMutableArray<NSString *> *)options
 {
     for (NSString *item in [_output soutMRL])
         [options addObject: [NSString stringWithString: item]];
 }
 
-- (void)addScreenRecordingOptionsToArray:(NSMutableArray *)options
+- (void)addScreenRecordingOptionsToArray:(NSMutableArray<NSString *> *)options
 {
     NSInteger selected_index = [_screenPopup indexOfSelectedItem];
     VLCOpenDisplayInformation *displayInformation = [_displayInfos objectAtIndex:selected_index];
@@ -477,7 +477,7 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
         [options addObject: [NSString stringWithFormat: @"input-slave=avaudiocapture://%@", _avCurrentAudioDeviceUID]];
 }
 
-- (void)avDeviceOptionsToArray:(NSMutableArray *)options
+- (void)avDeviceOptionsToArray:(NSMutableArray<NSString *> *)options
 {
     if ([_qtkVideoCheckbox state]) {
         if ([_qtkAudioCheckbox state] && _avCurrentAudioDeviceUID)
@@ -505,7 +505,7 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
 - (IBAction)expandMRLfieldAction:(id)sender
 {
     [NSAnimationContext runAnimationRespectingPreferencesWithChanges:^(NSAnimationContext * const __unused context) {
-        if ([_mrlButton state] == NSOffState) {
+        if ([_mrlButton state] == NSControlStateValueOff) {
             self.mrlViewHeightConstraint.animator.constant = 0;
             self.mrlBox.hidden = YES;
         } else {
@@ -544,7 +544,7 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
     [self openTarget: VLCOpenCaptureTabViewId];
 }
 
-- (void)openFileWithAction:(void (^)(NSArray *files))action
+- (void)openFileWithAction:(void (^)(NSArray<VLCOpenInputMetadata *> *files))action
 {
     NSOpenPanel *openPanel = [NSOpenPanel openPanel];
     [openPanel setAllowsMultipleSelection: YES];
@@ -554,10 +554,10 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
     [openPanel setPrompt: _NS("Open")];
 
     if ([openPanel runModal] == NSModalResponseOK) {
-        NSArray *URLs = [openPanel URLs];
+        NSArray<NSURL *> *URLs = [openPanel URLs];
         NSUInteger count = [URLs count];
-        NSMutableArray *values = [NSMutableArray arrayWithCapacity:count];
-        NSMutableArray *array = [NSMutableArray arrayWithCapacity:count];
+        NSMutableArray<NSString *> *values = [NSMutableArray arrayWithCapacity:count];
+        NSMutableArray<VLCOpenInputMetadata *> *array = [NSMutableArray arrayWithCapacity:count];
         for (NSURL *url in URLs)
             [values addObject: [url path]];
         [values sortUsingSelector:@selector(caseInsensitiveCompare:)];
@@ -662,7 +662,7 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
             _fileSlavePath = [[[openPanel URLs] firstObject] path];
         }
     }
-    if (_fileSlavePath && [_fileSlaveCheckbox state] == NSOnState) {
+    if (_fileSlavePath && [_fileSlaveCheckbox state] == NSControlStateValueOn) {
         [_fileSlaveFilenameLabel setStringValue: [[NSFileManager defaultManager] displayNameAtPath:_fileSlavePath]];
         [_fileSlaveIconWell setImage: [NSWorkspace.sharedWorkspace iconForFile: _fileSlavePath]];
     } else {
@@ -1241,7 +1241,7 @@ NSString *const VLCOpenTextFieldWasClicked = @"VLCOpenTextFieldWasClicked";
 
 - (IBAction)subsChanged:(id)sender
 {
-    if ([_fileSubCheckbox state] == NSOnState) {
+    if ([_fileSubCheckbox state] == NSControlStateValueOn) {
         [_fileSubSettingsButton setEnabled:YES];
         if (_subPath) {
             [_fileSubtitlesFilenameLabel setStringValue: [[NSFileManager defaultManager] displayNameAtPath:_subPath]];

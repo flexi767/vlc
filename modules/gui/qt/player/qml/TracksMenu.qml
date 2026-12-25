@@ -17,11 +17,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
 import QtQml.Models
-
 
 import VLC.Style
 import VLC.Widgets as Widgets
@@ -51,14 +49,11 @@ T.Popup {
 
     // Children
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: popupTheme
-        colorSet: ColorContext.Window
-    }
+    Theme.colorSet: Theme.Window
 
     background: Rectangle {
         // NOTE: The opacity should be stronger on a light background for readability.
-        color: popupTheme.bg.primary.alpha(popupTheme.palette.isDark ? 0.8 : 0.96)
+        color: root.Theme.bg.primary.alpha(root.Theme.palette?.isDark ? 0.8 : 0.96)
 
         Rectangle {
             anchors.left: parent.left
@@ -66,22 +61,21 @@ T.Popup {
 
             height: VLCStyle.margin_xxxsmall
 
-            color: popupTheme.border
+            color: root.Theme.border
         }
     }
 
-    contentItem: StackView {
+    contentItem: T.StackView {
         id: stackView
 
         focus: true
         clip: true
 
-        //erf, popup are weird, content is not parented to the root
-        //so, duplicate the context here for the childrens
-        readonly property ColorContext colorContext: ColorContext {
-            id: theme
-            colorSet: popupTheme.colorSet
-            palette: popupTheme.palette
+        Keys.onEscapePressed: {
+            if (stackView.depth > 1)
+                trackMenuController.requestBack()
+            else
+                root.close()
         }
 
         initialItem: TracksListPage {

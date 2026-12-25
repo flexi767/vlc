@@ -17,10 +17,9 @@
  *****************************************************************************/
 
 import QtQuick
+import QtQuick.Templates as T
 import QtQuick.Window
-import QtQuick.Controls
 import QtQuick.Layouts
-
 
 import VLC.MainInterface
 import VLC.Widgets as Widgets
@@ -29,7 +28,7 @@ import VLC.Playlist
 import VLC.Player
 import VLC.Util
 
-AbstractButton {
+T.AbstractButton {
     id: root
 
     // Properties
@@ -38,18 +37,18 @@ AbstractButton {
 
     Layout.minimumWidth: height
 
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            implicitContentWidth + leftPadding + rightPadding)
+    // implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+    //                          implicitContentHeight + topPadding + bottomPadding)
     implicitHeight: 0
 
     property bool _keyPressed: false
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
+    Theme.colorSet: Theme.ToolButton
 
-        colorSet: ColorContext.ToolButton
-
-        focused: root.visualFocus
-        hovered: root.hovered
-    }
+    Theme.focused: root.visualFocus
+    Theme.hovered: root.hovered
 
     // Settings
 
@@ -88,6 +87,9 @@ AbstractButton {
     // Events
 
     onClicked: {
+        if (dragHandler.active)
+            return
+
         MainCtx.playerView = !MainCtx.playerView
     }
 
@@ -116,36 +118,23 @@ AbstractButton {
         indexes: [0]
     }
 
-    // TODO: Qt bug 6.2: QTBUG-103604
-    Item {
-        anchors.fill: parent
+    DragHandler {
+        id: dragHandler
 
-        TapHandler {
-            gesturePolicy: TapHandler.ReleaseWithinBounds // TODO: Qt 6.2 bug: Use TapHandler.DragThreshold
+        target: null
 
-            grabPermissions: TapHandler.CanTakeOverFromHandlersOfDifferentType | TapHandler.ApprovesTakeOverByAnything
-
-            onTapped: root.clicked()
-        }
-
-        DragHandler {
-            target: null
-
-            grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
-
-            onActiveChanged: {
-                if (active) {
-                    dragItem.Drag.active = true
-                } else {
-                    dragItem.Drag.drop()
-                }
+        onActiveChanged: {
+            if (active) {
+                dragItem.Drag.active = true
+            } else {
+                dragItem.Drag.drop()
             }
         }
     }
 
     background: Widgets.AnimatedBackground {
-        enabled: theme.initialized
-        border.color: visualFocus ? theme.visualFocus : Qt.alpha(theme.visualFocus, 0.0)
+        enabled: root.Theme.initialized
+        border.color: visualFocus ? root.Theme.visualFocus : Qt.alpha(root.Theme.visualFocus, 0.0)
     }
 
     contentItem: RowLayout {
@@ -175,10 +164,10 @@ AbstractButton {
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Cover")
 
-            ToolTip.visible: infoColumn.width < infoColumn.implicitWidth
+            T.ToolTip.visible: infoColumn.width < infoColumn.implicitWidth
                              && (root.hovered || root.visualFocus)
-            ToolTip.delay: VLCStyle.delayToolTipAppear
-            ToolTip.text: qsTr("%1\n%2\n%3").arg(titleLabel.text)
+            T.ToolTip.delay: VLCStyle.delayToolTipAppear
+            T.ToolTip.text: qsTr("%1\n%2\n%3").arg(titleLabel.text)
                                                 .arg(artistLabel.text)
                                                 .arg(progressIndicator.text)
 
@@ -199,7 +188,7 @@ AbstractButton {
                 height: parent.paintedHeight
                 z: -1
 
-                color: theme.bg.primary
+                color: root.Theme.bg.primary
 
                 visible: (coverImage.status === Image.Ready)
             }
@@ -215,7 +204,7 @@ AbstractButton {
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumWidth: 0.1 // FIXME: Qt layout bug
+            Layout.minimumWidth: 0.0
 
             spacing: 0
 
@@ -235,7 +224,7 @@ AbstractButton {
                     else
                         return Player.name
                 }
-                color: theme.fg.primary
+                color: root.Theme.fg.primary
             }
 
             Widgets.MenuCaption {
@@ -256,7 +245,7 @@ AbstractButton {
                         Player.artist
                 }
 
-                color: theme.fg.secondary
+                color: root.Theme.fg.secondary
             }
 
             Widgets.MenuCaption {
@@ -277,7 +266,7 @@ AbstractButton {
                                 length.formatHMS()
                     }
                 }
-                color: theme.fg.secondary
+                color: root.Theme.fg.secondary
 
                 // TODO: Do not use `Binding` when minimum Qt is 6.12:
                 Binding {

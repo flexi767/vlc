@@ -380,16 +380,43 @@ static const uint32_t pi_vlc_chan_order_wg4[] =
     AOUT_CHAN_LEFT, AOUT_CHAN_RIGHT,
     AOUT_CHAN_MIDDLELEFT, AOUT_CHAN_MIDDLERIGHT,
     AOUT_CHAN_REARLEFT, AOUT_CHAN_REARRIGHT, AOUT_CHAN_REARCENTER,
-    AOUT_CHAN_CENTER, AOUT_CHAN_LFE, 0
+    AOUT_CHAN_FRONT_LEFT_CENTER, AOUT_CHAN_FRONT_RIGHT_CENTER,
+    AOUT_CHAN_CENTER, AOUT_CHAN_LFE,
+    AOUT_CHAN_TOP_CENTER,
+    AOUT_CHAN_TOP_FRONT_CENTER, AOUT_CHAN_TOP_FRONT_LEFT, AOUT_CHAN_TOP_FRONT_RIGHT,
+    0
 };
+static_assert(ARRAY_SIZE(pi_vlc_chan_order_wg4) == AOUT_CHAN_MAX + 1, "missing channels in pi_vlc_chan_order_wg4");
+
+
+/* The order in which channels are found in WAVEFORMATEXTENSIBLE related formats
+ * expressed as VLC channels, 0 terminated
+ */
+static const uint32_t vlc_wave_channel_order[] = {
+    AOUT_CHAN_LEFT, AOUT_CHAN_RIGHT,
+    AOUT_CHAN_CENTER, AOUT_CHAN_LFE,
+    AOUT_CHAN_REARLEFT, AOUT_CHAN_REARRIGHT,
+    AOUT_CHAN_FRONT_LEFT_CENTER,
+    AOUT_CHAN_FRONT_RIGHT_CENTER,
+    AOUT_CHAN_REARCENTER,
+    AOUT_CHAN_MIDDLELEFT, AOUT_CHAN_MIDDLERIGHT,
+    AOUT_CHAN_TOP_CENTER,
+    AOUT_CHAN_TOP_FRONT_LEFT,
+    AOUT_CHAN_TOP_FRONT_CENTER,
+    AOUT_CHAN_TOP_FRONT_RIGHT,
+    0
+};
+
 
 /**
  * This function computes the reordering needed to go from pi_chan_order_in to
  * pi_chan_order_out.
  * If pi_chan_order_in or pi_chan_order_out is NULL, it will assume that vlc
- * internal (WG4) order is requested.
+ * internal (WG4 = pi_vlc_chan_order_wg4) order is requested.
+ * The tables must be 0 terminated.
  */
-VLC_API unsigned aout_CheckChannelReorder( const uint32_t *, const uint32_t *,
+VLC_API unsigned aout_CheckChannelReorder( const uint32_t *pi_chan_order_in,
+                                           const uint32_t *pi_chan_order_out,
                                            uint32_t mask, uint8_t *table );
 
 /**
@@ -558,6 +585,12 @@ typedef enum
     AOUT_CHANIDX_REARCENTER,
     AOUT_CHANIDX_CENTER,
     AOUT_CHANIDX_LFE,
+    AOUT_CHANIDX_FRONT_LEFT_CENTER,
+    AOUT_CHANIDX_FRONT_RIGHT_CENTER,
+    AOUT_CHANIDX_TOP_CENTER,
+    AOUT_CHANIDX_TOP_FRONT_CENTER,
+    AOUT_CHANIDX_TOP_FRONT_LEFT,
+    AOUT_CHANIDX_TOP_FRONT_RIGHT,
     AOUT_CHANIDX_MAX
 } vlc_chan_order_idx_t;
 
@@ -573,6 +606,12 @@ static_assert(AOUT_CHANIDX_MAX == AOUT_CHAN_MAX, "channel count mismatch");
     AOUT_CHANIDX_REARCENTER, \
     AOUT_CHANIDX_CENTER, \
     AOUT_CHANIDX_LFE, \
+    AOUT_CHANIDX_FRONT_LEFT_CENTER, \
+    AOUT_CHANIDX_FRONT_RIGHT_CENTER, \
+    AOUT_CHANIDX_TOP_CENTER, \
+    AOUT_CHANIDX_TOP_FRONT_CENTER, \
+    AOUT_CHANIDX_TOP_FRONT_LEFT, \
+    AOUT_CHANIDX_TOP_FRONT_RIGHT, \
 }
 
 typedef struct

@@ -136,7 +136,7 @@ FocusScope {
 
         _currentView.currentIndex = index
 
-        _currentView.currentItem.forceActiveFocus(Qt.MouseFocusReason)
+        setCurrentItemFocus(Qt.MouseFocusReason)
     }
 
     function onDoubleClicked(model, index) {
@@ -173,6 +173,8 @@ FocusScope {
 
         Widgets.ExpandGridItemView {
             id: gridView
+
+            focus: true
 
             basePictureWidth: VLCStyle.gridCover_network_width
             basePictureHeight: VLCStyle.gridCover_network_height
@@ -356,8 +358,8 @@ FocusScope {
                             }
 
                             color: itemText.selected
-                                ? itemText.colorContext.fg.highlight
-                                : itemText.colorContext.fg.primary
+                                ? itemText.Theme.fg.highlight
+                                : itemText.Theme.fg.primary
                         }
                     }
                 }

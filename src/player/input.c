@@ -124,6 +124,9 @@ vlc_player_input_SeekByPos(struct vlc_player_input *input, double position,
     vlc_player_t *player = input->player;
     vlc_player_assert_seek_params(speed, whence);
 
+    if (input->eof_released)
+        return;
+
     /* Assert before we modify position internally, this only check that user
      * positions are correct. */
     if (whence != VLC_PLAYER_WHENCE_ABSOLUTE)
@@ -142,6 +145,7 @@ vlc_player_input_SeekByPos(struct vlc_player_input *input, double position,
         position = 1;
 
     vlc_player_UpdateTimerSeekState(player, VLC_TICK_INVALID, position);
+    input->eof_held = false;
 
     int ret = input_ControlPush(input->thread, INPUT_CONTROL_SET_POSITION,
         &(input_control_param_t) {
@@ -161,6 +165,9 @@ vlc_player_input_SeekByTime(struct vlc_player_input *input, vlc_tick_t time,
     vlc_player_t *player = input->player;
     vlc_player_assert_seek_params(speed, whence);
 
+    if (input->eof_released)
+        return;
+
     if (whence != VLC_PLAYER_WHENCE_ABSOLUTE)
         time += vlc_player_input_GetTime(input, true, vlc_tick_now());
 
@@ -168,6 +175,7 @@ vlc_player_input_SeekByTime(struct vlc_player_input *input, vlc_tick_t time,
         time = VLC_TICK_0;
 
     vlc_player_UpdateTimerSeekState(player, time, -1);
+    input->eof_held = false;
 
     int ret = input_ControlPush(input->thread, INPUT_CONTROL_SET_TIME,
         &(input_control_param_t) {
@@ -279,6 +287,19 @@ vlc_player_input_HandleState(struct vlc_player_input *input,
             send_event = !player->started && last_state != VLC_PLAYER_STATE_STOPPED;
             break;
         case VLC_PLAYER_STATE_STOPPING:
+        {
+            enum vlc_player_media_stopping_reason reason;
+            /* The order matters. input->error is only set while the
+               input->started flag is set, so an error or EOS that follows a
+               user stop request is ignored and the stop is reported as USER,
+               whereas an error that occurred before a user stop request takes
+               precedence and is reported as ERROR. */
+            if (input->error != VLC_PLAYER_ERROR_NONE)
+                reason = VLC_PLAYER_MEDIA_STOPPING_ERROR;
+            else if (!input->started || input->eof_released)
+                reason = VLC_PLAYER_MEDIA_STOPPING_USER;
+            else
+                reason = VLC_PLAYER_MEDIA_STOPPING_EOS;
             input->started = false;
 
             /* Note: no need to hold the media here, as it is already protected
@@ -286,7 +307,7 @@ vlc_player_input_HandleState(struct vlc_player_input *input,
                to use it beyond the callback scope. */
             input_item_t *media = input_GetItem(input->thread);
             vlc_player_SendEvent(player, on_stopping_current_media,
-                                 media, input->stopping_reason);
+                                 media, reason);
 
             vlc_player_UpdateTimerEvent(player, NULL,
                                         VLC_PLAYER_TIMER_EVENT_DISCONTINUITY,
@@ -303,6 +324,7 @@ vlc_player_input_HandleState(struct vlc_player_input *input,
                 player->started = false;
             send_event = !player->started;
             break;
+        }
         case VLC_PLAYER_STATE_PLAYING:
             input->pause_date = VLC_TICK_INVALID;
             vlc_player_SignalAtoBLoop(player);
@@ -361,7 +383,6 @@ vlc_player_input_HandleStateEvent(struct vlc_player_input *input,
             break;
         case END_S:
             input->playing = false;
-            input->stopping_reason = VLC_PLAYER_MEDIA_STOPPING_EOS;
             vlc_player_input_HandleState(input, VLC_PLAYER_STATE_STOPPING,
                                          VLC_TICK_INVALID);
             vlc_player_destructor_AddStoppingInput(input->player, input);
@@ -370,7 +391,7 @@ vlc_player_input_HandleStateEvent(struct vlc_player_input *input,
             /* Don't send errors if the input is stopped by the user */
             if (input->started)
             {
-                /* Contrary to the input_thead_t, an error is not a state */
+                /* Contrary to the input_thread_t, an error is not a state */
                 input->error = VLC_PLAYER_ERROR_GENERIC;
                 vlc_player_SendEvent(input->player, on_error_changed, input->error);
             }
@@ -379,7 +400,6 @@ vlc_player_input_HandleStateEvent(struct vlc_player_input *input,
              * the input thread and we won't reach END_S. */
             if (!input->playing)
             {
-                input->stopping_reason = VLC_PLAYER_MEDIA_STOPPING_ERROR;
                 vlc_player_input_HandleState(input, VLC_PLAYER_STATE_STOPPING,
                                              VLC_TICK_INVALID);
                 vlc_player_destructor_AddStoppingInput(input->player, input);
@@ -1011,6 +1031,7 @@ input_thread_Events(input_thread_t *input_thread,
             if (player->play_and_pause)
             {
                 vlc_player_Pause(player);
+                input->eof_held = true;
                 handled = true;
             }
             else if (input->repeat > 0)
@@ -1149,12 +1170,6 @@ input_thread_Events(input_thread_t *input_thread,
             input_item_node_Delete(event->subitems);
             break;
         case INPUT_EVENT_DEAD:
-            if (input->started) /* Can happen with early input_thread fails */
-            {
-                input->stopping_reason = VLC_PLAYER_MEDIA_STOPPING_ERROR;
-                vlc_player_input_HandleState(input, VLC_PLAYER_STATE_STOPPING,
-                                             VLC_TICK_INVALID);
-            }
             vlc_player_destructor_AddJoinableInput(player, input);
             break;
         case INPUT_EVENT_VBI_PAGE:
@@ -1246,10 +1261,11 @@ vlc_player_input_New(vlc_player_t *player, input_item_t *item)
     input->player = player;
     input->started = false;
     input->playing = false;
+    input->eof_held = false;
+    input->eof_released = false;
 
     input->state = VLC_PLAYER_STATE_STOPPED;
     input->error = VLC_PLAYER_ERROR_NONE;
-    input->stopping_reason = VLC_PLAYER_MEDIA_STOPPING_ERROR;
     input->rate = 1.f;
     input->capabilities = 0;
     input->length = input->time = VLC_TICK_INVALID;

@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 
 import VLC.MediaLibrary
 
@@ -75,10 +74,7 @@ Item {
 
     state: controlBarHovered && bookmarksRptr.count > 0 ? "visible" : "hidden"
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-        colorSet: ColorContext.Window
-    }
+    Theme.colorSet: Theme.Window
 
     Repeater {
         id: bookmarksRptr
@@ -95,7 +91,7 @@ Item {
 
             height: control.barHeight
             width: height
-            backgroundColor: bookmarkButton.colorContext.fg.primary
+            backgroundColor: Theme.fg.primary
 
             x: control.width * model.position - width/2
             y: VLCStyle.dp(1, VLCStyle.scale)

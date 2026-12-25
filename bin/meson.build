@@ -3,6 +3,7 @@ build_vlc = get_option('vlc')
 
 if build_vlc and (host_system != 'darwin' or have_osx) and not have_win_store and host_system != 'android'
     vlc_sources = []
+    vlc_cargs = []
 
     vlc_deps = [m_lib, dl_lib, threads_dep]
 
@@ -17,6 +18,9 @@ if build_vlc and (host_system != 'darwin' or have_osx) and not have_win_store an
         vlc_deps += cc.find_library('ole32', required: true)
     else
         vlc_sources += ['vlc.c', 'override.c']
+        if have_dbus
+            vlc_cargs += '-DHAVE_DBUS'
+        endif
         if x11_dep.found()
             vlc_deps += [x11_dep]
         endif
@@ -30,21 +34,29 @@ if build_vlc and (host_system != 'darwin' or have_osx) and not have_win_store an
             configuration: rc_conf,
             install: false,
         )
+
+        vlc_manifest = configure_file(
+            input: files('../extras/package/win32/vlc.exe.manifest.in'),
+            output: 'vlc.exe.manifest',
+            configuration: rc_conf,
+        )
+
         vlc_win_extra = windows_rc.compile_resources(
             vlc_rc,
             include_directories: [
                 vlc_src_root / 'share/icons',
-                vlc_src_root / 'extras/package/win32',
             ],
-            depend_files: files('../extras/package/win32/vlc.exe.manifest'),
+            depend_files: [vlc_manifest],
         )
     endif
 
     executable('vlc',
         vlc_sources + vlc_win_extra,
         link_with: [libvlc, libvlccore],
+        link_args: gc_sections_linkargs,
         include_directories: [vlc_include_dirs],
         dependencies: vlc_deps,
+        c_args: vlc_cargs,
         install: true,
         install_dir: bindir_path,
         win_subsystem: 'windows'
@@ -56,9 +68,10 @@ if build_vlc and (host_system != 'darwin' or have_osx) and not have_win_store an
     executable('vlc-static',
         vlc_sources,
         link_with: [libvlc, libvlccore],
+        link_args: gc_sections_linkargs,
         include_directories: [vlc_include_dirs],
         dependencies: vlc_deps,
-        c_args: [vlc_top_builddir_def, vlc_top_srcdir_def],
+        c_args: vlc_cargs + [vlc_top_builddir_def, vlc_top_srcdir_def],
         objc_args: [vlc_top_builddir_def, vlc_top_srcdir_def],
         win_subsystem: 'windows'
     )
@@ -66,11 +79,13 @@ if build_vlc and (host_system != 'darwin' or have_osx) and not have_win_store an
     vlc_cache_gen_dep = executable('vlc-cache-gen',
         ['cachegen.c'] + vlc_win_extra,
         link_with: [vlc_libcompat, libvlc],
+        link_args: gc_sections_linkargs,
         include_directories: [vlc_include_dirs],
         install: true,
         install_dir: pkglibexecdir_path,
     )
 
+    if not meson.is_cross_build() or find_program('exe_wrapper', required: false).found()
     plugins_dat  = custom_target('plugins.dat',
         # `vlc_cache_gen_dep.full_path()` doesn't work since the executable is not built yet.
         # `vlc_cache_gen_dep` creates a build order dependency.
@@ -80,6 +95,7 @@ if build_vlc and (host_system != 'darwin' or have_osx) and not have_win_store an
         depends: vlc_plugins_targets_array,
         build_by_default: not meson.is_cross_build(),
     )
+    endif
 
     vlc_preparser_sources = [
       'preparser/main.c',
@@ -92,6 +108,7 @@ if build_vlc and (host_system != 'darwin' or have_osx) and not have_win_store an
     executable('vlc-preparser',
         vlc_preparser_sources + vlc_win_extra,
         link_with: [libvlc, libvlccore, vlc_libcompat],
+        link_args: gc_sections_linkargs,
         include_directories: [vlc_include_dirs],
         dependencies: vlc_deps,
         install: true,
@@ -102,6 +119,7 @@ if build_vlc and (host_system != 'darwin' or have_osx) and not have_win_store an
     vlc_preparser_static_dep = executable('vlc-preparser-static',
         vlc_preparser_sources + vlc_win_extra,
         link_with: [libvlc, libvlccore, vlc_libcompat],
+        link_args: gc_sections_linkargs,
         include_directories: [vlc_include_dirs],
         dependencies: vlc_deps,
         c_args: [vlc_top_builddir_def, vlc_top_srcdir_def],

@@ -52,7 +52,6 @@ libstream_out_hls_plugin_la_SOURCES = \
 	stream_out/hls/segments.h stream_out/hls/segments.c \
 	stream_out/hls/codecs.h stream_out/hls/codecs.c \
 	stream_out/hls/subtitles_segmenter.c
-libstream_out_hls_plugin_la_LIBADD = libvlc_hxxxhelper.la
 
 sout_PLUGINS += \
 	libstream_out_dummy_plugin.la \
@@ -141,9 +140,8 @@ stream_out/chromecast/@PROTOBUF_VERSION@/cast_channel.pb.cc: stream_out/chromeca
 
 stream_out/chromecast/@PROTOBUF_VERSION@/cast_channel.pb.h: stream_out/chromecast/@PROTOBUF_VERSION@/cast_channel.pb.cc
 
-libdemux_chromecast_plugin_la_SOURCES = stream_out/chromecast/chromecast_demux.cpp stream_out/chromecast/chromecast.h \
+libdemux_chromecast_plugin_la_SOURCES = stream_out/chromecast/chromecast_demux.cpp \
                                         stream_out/chromecast/chromecast_common.h
-libdemux_chromecast_plugin_la_CPPFLAGS = $(AM_CPPFLAGS) -Istream_out/chromecast/@PROTOBUF_VERSION@
 
 libstream_out_chromecast_plugin_la_SOURCES = stream_out/chromecast/cast.cpp stream_out/chromecast/chromecast.h \
                                              stream_out/chromecast/cast_channel.proto \

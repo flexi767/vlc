@@ -19,7 +19,6 @@
  ******************************************************************************/
 import QtQuick
 import QtQuick.Window
-import QtQuick.Controls
 import QtQuick.Templates as T
 
 import VLC.MediaLibrary
@@ -49,10 +48,7 @@ Widgets.PageExt {
     property real listCoverWidth: VLCStyle.listAlbumCover_width
     property real listCoverRadius: VLCStyle.listAlbumCover_radius
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-        colorSet: ColorContext.View
-    }
+    Theme.colorSet: Theme.View
 
     signal seeAllButtonClicked(string name, int reason)
 
@@ -93,12 +89,19 @@ Widgets.PageExt {
         // FIXME: make the media rows positioners consider the flickable margins when adjusting flickable `contentY`.
         bottomMargin: VLCStyle.margin_large
 
-        pixelAligned: (MainCtx.qtVersion() >= MainCtx.qtVersionCheck(6, 2, 5)) // QTBUG-103996
-                      && (Screen.pixelDensity >= VLCStyle.highPixelDensityThreshold) // no need for sub-pixel alignment with high pixel density
+        pixelAligned: (Screen.pixelDensity >= VLCStyle.highPixelDensityThreshold) // no need for sub-pixel alignment with high pixel density
 
         property bool _hasMedias: true
 
-        ScrollBar.vertical: Widgets.ScrollBarExt {}
+        Binding on _hasMedias {
+            when: !continueWatchingRow.model.loading && !favoritesRow.model.loading
+                  && !newVideoRow.model.loading && !newMusicRow.model.loading
+            value: continueWatchingRow.visible || favoritesRow.visible
+                   || newVideoRow.visible || newMusicRow.visible
+            restoreMode: Binding.RestoreNone
+        }
+
+        T.ScrollBar.vertical: Widgets.ScrollBarExt {}
 
         // This behavior allows to have similar "smooth" animation
         // that Qt views have with `highlightFollowsCurrentItem`.
@@ -134,10 +137,6 @@ Widgets.PageExt {
                 // it if touch is detected through the hover handler:
                 MainCtx.setFiltersChildMouseEvents(flickable, false)
             }
-
-            MainCtx.setTimeout(() => {
-                flickable._hasMedias = Qt.binding(() => { return continueWatchingRow.visible || favoritesRow.visible || newVideoRow.visible || newMusicRow.visible } )
-            }, 50, [], flickable)
         }
 
         readonly property bool usingTouch: MainCtx.usingTouch
@@ -234,6 +233,8 @@ Widgets.PageExt {
                     sortOrder: root.sort.order
                     searchPattern: root.search.pattern
 
+                    chunkSize: VLCStyle.gridView_maxNbItemPerRow_wide
+
                     // FIXME: Make limit 0 load no items, instead of loading all items.
                     limit: MainCtx.gridView ? Math.max(continueWatchingRow.currentItem?.nbItemPerRow ?? null, 1) : 5
                 }
@@ -316,6 +317,8 @@ Widgets.PageExt {
                     sortOrder: root.sort.order
                     searchPattern: root.search.pattern
 
+                    chunkSize: VLCStyle.gridView_maxNbItemPerRow_square
+
                     // FIXME: Make limit 0 load no items, instead of loading all items.
                     limit: MainCtx.gridView ? Math.max(favoritesRow.currentItem?.nbItemPerRow ?? null, 1) : 5
                 }
@@ -389,6 +392,8 @@ Widgets.PageExt {
                     sortCriteria: root.sort.criteria || "insertion"
                     sortOrder: root.sort.order
                     searchPattern: root.search.pattern
+
+                    chunkSize: VLCStyle.gridView_maxNbItemPerRow_wide
 
                     // FIXME: Make limit 0 load no items, instead of loading all items.
                     limit: MainCtx.gridView ? Math.max(newVideoRow.currentItem?.nbItemPerRow ?? null, 1) : 5
@@ -469,6 +474,8 @@ Widgets.PageExt {
                     sortCriteria: root.sort.criteria || "insertion"
                     sortOrder: root.sort.order
                     searchPattern: root.search.pattern
+
+                    chunkSize: VLCStyle.gridView_maxNbItemPerRow_square
 
                     // FIXME: Make limit 0 load no items, instead of loading all items.
                     limit: MainCtx.gridView ? Math.max(newMusicRow.currentItem?.nbItemPerRow ?? null, 1) : 5

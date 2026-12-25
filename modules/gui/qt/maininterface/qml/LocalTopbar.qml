@@ -17,12 +17,10 @@
  *****************************************************************************/
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
 import QtQml.Models
 import QtQuick.Window
-
 
 import VLC.MainInterface
 import VLC.Style
@@ -62,14 +60,11 @@ T.ToolBar {
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
                              implicitContentWidth + leftPadding + rightPadding + (_showCSD ? csdButtons.implicitWidth : 0))
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-        colorSet: ColorContext.Window
-    }
+    Theme.colorSet: Theme.Window
 
     background:  Widgets.AcrylicBackground {
         enabled: root.useAcrylic
-        tintColor: theme.bg.primary
+        tintColor: root.Theme.bg.primary
     }
 
     contentItem: Item {
@@ -118,6 +113,53 @@ T.ToolBar {
 
                     onClicked: root.toggleNavigationVisibility()
 
+                    Rectangle {
+                        id: badgeIndicator
+
+                        parent: navigationVisibilty
+                        z: 99
+
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.topMargin: VLCStyle.margin_xxxsmall
+                        anchors.rightMargin: VLCStyle.margin_xxxsmall
+
+                        color: "transparent"
+
+                        readonly property int badgeType: MainCtx.navigationPanel.badge
+
+                        onBadgeTypeChanged: {
+                            switch (badgeType) {
+                            case SidePanelCtx.BadgePositive:
+                                badgeIndicator.color = Qt.binding(() => root.Theme.fg.positive)
+                                break
+                            case SidePanelCtx.BadgeNegative:
+                                badgeIndicator.color = Qt.binding(() => root.Theme.fg.negative)
+                                break
+                            case SidePanelCtx.BadgeNeutral:
+                                badgeIndicator.color = Qt.binding(() => root.Theme.fg.neutral)
+                                break
+                            default:
+                                break
+                            }
+                        }
+
+                        radius: (width / 2)
+
+                        height: width
+                        width: VLCStyle.dp(8, VLCStyle.scale)
+
+                        visible: (opacity > 0.0)
+
+                        opacity: (MainCtx.navigationPanel.badge !== SidePanelCtx.BadgeNone) ? 1.0 : 0.0
+
+                        Behavior on opacity {
+                            OpacityAnimator {
+                                duration: VLCStyle.duration_short
+                            }
+                        }
+                    }
+
                     Navigation.parentItem: navigationButtons
                     Navigation.rightItem: historyBack
                 }
@@ -152,7 +194,9 @@ T.ToolBar {
 
                     sourceSize.width: VLCStyle.bannerButton_height
                     sourceSize.height: VLCStyle.bannerButton_height
-                    color: theme.accent
+                    color: root.Theme.accent
+
+                    visible: MainCtx.clientSideDecoration
                 }
             }
         }
@@ -184,72 +228,16 @@ T.ToolBar {
                 Navigation.parentItem: root
                 Navigation.leftItem: navigationButtons
 
-                Widgets.IconToolButton {
+                PlaylistPane.PlaylistToggleButton {
                     id: playlistBtn
 
-                    font.pixelSize: VLCStyle.icon_banner
-                    text: VLCIcons.playlist
-                    description: qsTr("Playlist")
-
-                    AccessibleCompat.id: "playqueueToggle"
-
-                    width: VLCStyle.bannerButton_width
-                    height: VLCStyle.bannerButton_height
-                    //highlighted: MainCtx.playlistVisible
+                    plListView: root.plListView
 
                     Navigation.parentItem: playqueueButtonsTop
                     Navigation.rightItem: menuBtn
                     Navigation.leftItem: historyBack
 
                     onClicked:  root.togglePlayqueueVisibility()
-
-                    DropArea {
-                        anchors.fill: parent
-
-                        onContainsDragChanged: {
-                            if (containsDrag) {
-                                _timer.restart()
-
-                                if (plListView)
-                                    MainCtx.setCursor(Qt.DragCopyCursor)
-                            } else {
-                                _timer.stop()
-
-                                if (plListView)
-                                    MainCtx.restoreCursor()
-                            }
-                        }
-
-                        onEntered: (drag) => {
-                            if (root.plListView) {
-                                console.assert(root.plListView.isDropAcceptableFunc)
-                                console.assert(root.plListView.model)
-                                if (root.plListView.isDropAcceptableFunc(drag, root.plListView.model.count)) {
-                                    drag.accept()
-                                } else {
-                                    drag.accepted = false
-                                }
-                            } else {
-                                drag.accepted = false
-                            }
-                        }
-
-                        onDropped: (drop) => {
-                            if (root.plListView) {
-                                console.assert(plListView.acceptDropFunc)
-                                root.plListView.acceptDropFunc(root.plListView.model.count, drop)
-                            }
-                        }
-
-                        Timer {
-                            id: _timer
-                            interval: VLCStyle.duration_humanMoment
-
-                            onTriggered: {
-                                MainCtx.playqueuePanel.visible = true
-                            }
-                        }
-                    }
                 }
 
                 Widgets.IconToolButton {

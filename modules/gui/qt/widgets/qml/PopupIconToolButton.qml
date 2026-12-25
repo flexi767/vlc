@@ -19,8 +19,7 @@
  *****************************************************************************/
 
 import QtQuick
-import QtQuick.Controls
-
+import QtQuick.Templates as T
 
 import VLC.MainInterface
 import VLC.Style
@@ -41,7 +40,7 @@ Widgets.IconToolButton {
 
     // Settings
 
-    color: (popup.visible) ? control.colorContext.accent : control.colorContext.fg.primary
+    color: (popup.visible) ? Theme.accent : Theme.fg.primary
 
     // FIXME: We can't use upItem because a Popup is not an Item.
     Navigation.upAction: function() {
@@ -59,12 +58,29 @@ Widgets.IconToolButton {
 
     // Events
 
-    onClicked: popup.open()
+    property int _popupFocusReason: Qt.OtherFocusReason
+
+    onClicked: {
+        if (popup.visible) {
+            popup.close()
+        } else {
+            _popupFocusReason = focusReason
+            popup.open()
+        }
+    }
 
     // Children
 
-    Popup {
+    T.Popup {
         id: popup
+
+        // popups inherit from their window, follow the button
+        Theme.palette: control.Theme.palette
+
+        implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                                implicitContentWidth + leftPadding + rightPadding)
+        implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                                 implicitContentHeight + topPadding + bottomPadding)
 
         x: (parent.width - width) / 2
         y: -height - VLCStyle.margin_xxxsmall
@@ -72,6 +88,7 @@ Widgets.IconToolButton {
         padding: VLCStyle.margin_small
 
         focus: true
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
 
         // This popup should not exceed the boundaries of the scene.
         // Setting margins to >=0 makes it sure that this is satisfied.
@@ -88,22 +105,18 @@ Widgets.IconToolButton {
         onClosed: {
             control.requestLockUnlockAutoHide(false)
 
-            control.forceActiveFocus()
+            Helpers.enforceFocus(control, control._popupFocusReason)
 
             control.menuOpened(null)
         }
 
         background: Rectangle {
-            ColorContext {
-                id: popupTheme
-                palette: control.colorContext.palette
-                colorSet: ColorContext.Window
-            }
+            Theme.colorSet: Theme.Window
 
             radius: VLCStyle.dp(8, VLCStyle.scale)
 
             // NOTE: The opacity should be stronger on a light background for readability.
-            color: popupTheme.bg.primary.alpha(popupTheme.palette.isDark ? 0.8 : 0.96)
+            color: Theme.bg.primary.alpha(Theme.palette?.isDark ? 0.8 : 0.96)
         }
     }
 

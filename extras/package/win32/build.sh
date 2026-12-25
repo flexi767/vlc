@@ -21,6 +21,7 @@ OPTIONS:
    -h            Show some help
    -r            Release mode (default is debug)
    -a <arch>     Use the specified arch (default: x86_64, possible i686, aarch64, armv7)
+   -C <path>     Build and install contribs under this directory (default: CONTRIB_PATH or ./contrib)
    -p            Use a Prebuilt contrib package (speeds up compilation)
    -c            Create a Prebuilt contrib package (rarely used)
    -l            Enable translations (can be slow)
@@ -47,7 +48,7 @@ EOF
 }
 
 ARCH="x86_64"
-while getopts "hra:pcli:W:sb:dD:txS:uwzo:mg:" OPTION
+while getopts "hra:C:pcli:W:sb:dD:txS:uwzo:mg:" OPTION
 do
      case $OPTION in
          r)
@@ -56,6 +57,9 @@ do
          ;;
          a)
              ARCH=$OPTARG
+         ;;
+         C)
+             CONTRIB_PATH=$OPTARG
          ;;
          p)
              PREBUILT="yes"
@@ -70,7 +74,7 @@ do
              INSTALLER=$OPTARG
          ;;
          W)
-             WIXPATH=--with-wix="$OPTARG"
+             WIXPATH="$OPTARG"
          ;;
          s)
              INTERACTIVE="yes"
@@ -156,6 +160,7 @@ fi
 
 SCRIPT_PATH="$( cd "$(dirname "$0")" ; pwd -P )"
 VLC_ROOT_PATH="$( cd "${SCRIPT_PATH}/../../.." ; pwd -P )"
+BUILD_PATH="$(pwd -P)"
 
 : ${JOBS:=$(getconf _NPROCESSORS_ONLN 2>&1)}
 TRIPLET=$ARCH-w64-mingw32
@@ -203,14 +208,21 @@ make -j$JOBS
 
 # avoid installing wine on WSL
 # wine is needed to build Qt with shaders or running vlc-cache-gen
-if test -z "$(command -v wine)"
-then
-    if test -n "$(command -v wsl.exe)"
-    then
+if test -z "$(command -v wine)"; then
+    if test -n "$(command -v wsl.exe)"; then
         echo "Using wsl.exe to replace wine"
         echo "#!/bin/sh" > build/bin/wine
         echo "\"\$@\"" >> build/bin/wine
         chmod +x build/bin/wine
+        WIN32_PATH_CMD=wslpath
+    else
+        WIN32_PATH_CMD=cygpath
+    fi
+else
+    if test -n "$(command -v wsl.exe)"; then
+        WIN32_PATH_CMD=wslpath
+    else
+        WIN32_PATH_CMD=winepath
     fi
 fi
 HOST="$(cc -dumpmachine)"
@@ -364,7 +376,12 @@ VLC_CXXFLAGS="$VLC_CPPFLAGS $VLC_CXXFLAGS"
 info "Building contribs"
 echo $PATH
 
-mkdir -p contrib/contrib-$SHORTARCH && cd contrib/contrib-$SHORTARCH
+CONTRIB_PATH="${CONTRIB_PATH:-contrib}"
+mkdir -p "$CONTRIB_PATH/contrib-$SHORTARCH"
+cd "$CONTRIB_PATH"
+CONTRIB_DIR="$(pwd -P)/$CONTRIB_PREFIX"
+cd "contrib-$SHORTARCH"
+
 if [ -n "$WITH_PDB" ]; then
     CONTRIBFLAGS="$CONTRIBFLAGS --enable-pdb"
     if [ "${COMPILING_WITH_CLANG14}" = "1" ]; then
@@ -392,11 +409,13 @@ if [ -n "$BREAKPAD" ]; then
      CONTRIBFLAGS="$CONTRIBFLAGS --enable-breakpad"
 fi
 if [ -n "$DISABLEGUI" ]; then
-    CONTRIBFLAGS="$CONTRIBFLAGS --disable-qt --disable-qtsvg --disable-qtdeclarative --disable-qtshadertools --disable-qtwayland"
+    CONTRIBFLAGS="$CONTRIBFLAGS --disable-qt --disable-qtsvg --disable-qtdeclarative --disable-qtshadertools"
 fi
 if [ -n "$WITH_LTO" ]; then
     CONTRIBFLAGS="$CONTRIBFLAGS --enable-lto"
 fi
+
+CONTRIBFLAGS="$CONTRIBFLAGS --enable-sections"
 
 if [ "$COMPILING_WITH_CLANG" -gt 0 ]; then
     # avoid using gcc-ar with the clang toolchain, if both are installed
@@ -491,24 +510,24 @@ if [ -n "$PREBUILT_FAILED" ]; then
 else
     make -j$JOBS tools
 fi
-cd ../..
+cd "$BUILD_PATH"
 
 # configuration matching configure.sh (goom is called goom2, theora is theoradec+theoraenc)
 MCONFIGFLAGS="-Dlua=enabled -Dflac=enabled -Dtheoradec=enabled -Dtheoraenc=enabled \
     -Davcodec=enabled -Dmerge-ffmpeg=true \
     -Dlibass=enabled -Dshout=enabled -Dgoom2=enabled \
-    -Dsse=enabled -Dzvbi=enabled -Dtelx=disabled $MCONFIGFLAGS"
+    -Dsse=enabled -Dvpx=enabled -Dzvbi=enabled -Dtelx=disabled $MCONFIGFLAGS"
 
 MCONFIGFLAGS="$MCONFIGFLAGS --prefer-static"
 if [ "$RELEASE" != "yes" ]; then
      CONFIGFLAGS="$CONFIGFLAGS --enable-debug"
-     MCONFIGFLAGS="$MCONFIGFLAGS --buildtype debugoptimized"
+     MCONFIGFLAGS="$MCONFIGFLAGS --buildtype debugoptimized -Doptimization=g"
 else
     if [ -z "$WITH_LTO" ]; then
         info "Warning: Link Time Optimization not used in Release mode (missing --enable-lto)"
     fi
      CONFIGFLAGS="$CONFIGFLAGS --disable-debug"
-     MCONFIGFLAGS="$MCONFIGFLAGS --buildtype release"
+     MCONFIGFLAGS="$MCONFIGFLAGS --buildtype release -Doptimization=3"
 fi
 if [ "$I18N" != "yes" ]; then
      CONFIGFLAGS="$CONFIGFLAGS --disable-nls"
@@ -562,6 +581,9 @@ if [ "$INSTALLER" = "n" ]; then
     MCOMPILEFLAGS="$MCOMPILEFLAGS --verbose"
 fi
 
+if [ -z "$WIXPATH" ]; then
+    WIXPATH="$CONTRIB_DIR/bin"
+fi
 
 if [ -n "$BUILD_MESON" ]; then
     # disable alarm() calls in tests. The timeout is handled by meson
@@ -576,10 +598,9 @@ if [ -n "$BUILD_MESON" ]; then
         VLC_LDFLAGS="$VLC_LDFLAGS -Wl,-pdb="
     fi
 
-    BUILD_PATH="$( pwd -P )"
-
-    # we don't want to install in <destdir>/usr/local, just <destdir>
-    MCONFIGFLAGS="$MCONFIGFLAGS --prefix=/"
+    if [ "$INSTALLER" = "n" ] || [ "$INSTALLER" = "r" ] || [ "$INSTALLER" = "u" ]; then
+        MCONFIGFLAGS="$MCONFIGFLAGS -Dnsis=enabled"
+    fi
 
     # generate the crossfile.meson
     test -e $SHORTARCH-meson/crossfile.meson && unlink $SHORTARCH-meson/crossfile.meson
@@ -605,10 +626,19 @@ if [ -n "$BUILD_MESON" ]; then
     fi
     printf 'cmake = '"'"'%s'"'"'\n' "$(command -v cmake)" >&3
     if [ -z "$DISABLEGUI" ]; then
-        printf 'qmake6 = '"'"'%s'"'"'\n' "${BUILD_PATH}/contrib/${CONTRIB_PREFIX}/bin/qmake6" >&3
+        printf 'qmake6 = '"'"'%s'"'"'\n' "$CONTRIB_DIR/bin/qmake6" >&3
     fi
     if [ -x "$(command -v ${CONTRIB_PREFIX}-luac)" ]; then
         printf 'luac = '"'"'%s'"'"'\n' "$(command -v ${CONTRIB_PREFIX}-luac)" >&3
+    fi
+    if [ -n "$WIN32_PATH_CMD" ]; then
+        printf 'cygpath = '"'"'%s'"'"'\n' "$(command -v ${WIN32_PATH_CMD})" >&3
+    fi
+    if [ -e "${WIXPATH}/candle.exe" ]; then
+        printf 'candle.exe = '"'"'%s'"'"'\n' "${WIXPATH}/candle.exe" >&3
+    fi
+    if [ -e "${WIXPATH}/light.exe" ]; then
+        printf 'light.exe = '"'"'%s'"'"'\n' "${WIXPATH}/light.exe" >&3
     fi
 
     printf '\n[host_machine]\n' >&3
@@ -617,51 +647,67 @@ if [ -n "$BUILD_MESON" ]; then
     printf 'endian = '"'"'little'"'"'\n' >&3
     printf 'cpu = '"'"'%s'"'"'\n' "${ARCH}" >&3
 
-
-    info "Configuring VLC"
-    cd ${VLC_ROOT_PATH}
-    meson setup ${BUILD_PATH}/$SHORTARCH-meson \
-        -Dc_args="${VLC_CFLAGS}" -Dc_link_args="${VLC_LDFLAGS}" -Dcpp_args="${VLC_CXXFLAGS}" -Dcpp_link_args="${VLC_LDFLAGS}" \
-        -Dcmake_prefix_path="${BUILD_PATH}/contrib/$CONTRIB_PREFIX" \
-        $MCONFIGFLAGS \
-        --cross-file ${BUILD_PATH}/$SHORTARCH-meson/crossfile.meson \
-        --cross-file ${BUILD_PATH}/contrib/$CONTRIB_PREFIX/share/meson/cross/contrib.ini
-
-    info "Compiling"
-    meson compile -j $JOBS -C ${BUILD_PATH}/$SHORTARCH-meson ${MCOMPILEFLAGS}
-
     if [ -n "$INSTALL_PATH" ]; then
         MDESTDIR="$INSTALL_PATH"
     else
         MDESTDIR="${BUILD_PATH}/$SHORTARCH-meson/vlc-$SHORTARCH"
     fi
-    MINSTALLFLAGS="--destdir=$MDESTDIR --strip $MINSTALLFLAGS"
+    # we don't want to install in <destdir>/usr/local, just <destdir>
+    MCONFIGFLAGS="$MCONFIGFLAGS --prefix=$MDESTDIR"
+
+
+    info "Configuring VLC"
+    cd ${VLC_ROOT_PATH}
+    meson setup ${BUILD_PATH}/$SHORTARCH-meson \
+        -Dc_args="${VLC_CFLAGS}" -Dc_link_args="${VLC_LDFLAGS}" -Dcpp_args="${VLC_CXXFLAGS}" -Dcpp_link_args="${VLC_LDFLAGS}" \
+        -Dcmake_prefix_path="$CONTRIB_DIR" \
+        $MCONFIGFLAGS \
+        --cross-file ${BUILD_PATH}/$SHORTARCH-meson/crossfile.meson \
+        --cross-file "$CONTRIB_DIR/share/meson/cross/contrib.ini"
+
+    info "Compiling"
+    meson compile -j $JOBS -C ${BUILD_PATH}/$SHORTARCH-meson ${MCOMPILEFLAGS}
+
+    MINSTALLFLAGS="--strip --no-rebuild $MINSTALLFLAGS"
 
     if [ "$INSTALLER" = "n" ]; then
-        VLC_GIT_TAG="$(git describe --tags --long --match '?.*.*' --always)"
-
         meson install -C ${BUILD_PATH}/$SHORTARCH-meson ${MINSTALLFLAGS}
+        ninja -C ${BUILD_PATH}/$SHORTARCH-meson package-win32-7zip
+
         if [ -z "$WINSTORE" ]; then
             # generate .exe installer
             ninja -C ${BUILD_PATH}/$SHORTARCH-meson package-win32-exe
+            # generate .msi installer
+            ninja -C ${BUILD_PATH}/$SHORTARCH-meson package-msi
         fi
-
-        rm -rf ${BUILD_PATH}/$SHORTARCH-meson/vlc-$SHORTARCH-$VLC_GIT_TAG-debug.7z
-        cd ${BUILD_PATH}/$SHORTARCH-meson && \
-            7z a -t7z -m0=lzma -mx=9 -mfb=64 -md=32m -ms=on vlc-$SHORTARCH-$VLC_GIT_TAG-debug.7z vlc-$SHORTARCH
     elif [ "$INSTALLER" = "r" ]; then
         meson dist -C ${BUILD_PATH}/$SHORTARCH-meson -j$JOBS --no-tests
         meson install -C ${BUILD_PATH}/$SHORTARCH-meson ${MINSTALLFLAGS}
+        ninja -C ${BUILD_PATH}/$SHORTARCH-meson package-win32-7zip
+
         if [ -z "$WINSTORE" ]; then
             # generate .exe installer
             ninja -C ${BUILD_PATH}/$SHORTARCH-meson package-win32-exe
+            # generate .msi installer
+            ninja -C ${BUILD_PATH}/$SHORTARCH-meson package-msi
         fi
     elif [ "$INSTALLER" = "u" ]; then
         meson install -C ${BUILD_PATH}/$SHORTARCH-meson ${MINSTALLFLAGS}
+        ninja -C ${BUILD_PATH}/$SHORTARCH-meson package-win32-7zip
+
         if [ -z "$WINSTORE" ]; then
             # generate .exe installer
             ninja -C ${BUILD_PATH}/$SHORTARCH-meson package-win32-exe
+            # generate .msi installer
+            ninja -C ${BUILD_PATH}/$SHORTARCH-meson package-msi
+            sha512sum vlc-*-*.exe
+            sha512sum vlc-*-*.msi
         fi
+    elif [ "$INSTALLER" = "m" ]; then
+        meson install -C ${BUILD_PATH}/$SHORTARCH-meson ${MINSTALLFLAGS}
+        ninja -C ${BUILD_PATH}/$SHORTARCH-meson package-msi
+    elif [ -n "$INSTALL_PATH" ]; then
+        meson install -C ${BUILD_PATH}/$SHORTARCH-meson ${MINSTALLFLAGS}
     fi
 else
     info "Bootstrapping"
@@ -698,7 +744,7 @@ else
     fi
 
     info "Configuring VLC"
-    ${SCRIPT_PATH}/configure.sh --host=$TRIPLET --with-contrib=../contrib/$CONTRIB_PREFIX "$WIXPATH" $CONFIGFLAGS LTCFLAGS=-O0
+    ${SCRIPT_PATH}/configure.sh --host=$TRIPLET --with-contrib="$CONTRIB_DIR" --with-wix="$WIXPATH" $CONFIGFLAGS LTCFLAGS=-O0
 
     info "Compiling"
     make -j$JOBS ${COMPILEFLAGS}

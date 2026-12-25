@@ -32,7 +32,6 @@ LUA_MODULES = \
 	lua/playlist/katsomo.lua \
 	lua/playlist/koreus.lua \
 	lua/playlist/lelombrik.lua \
-	lua/playlist/mpora.lua \
 	lua/playlist/newgrounds.lua \
 	lua/playlist/pinkbike.lua \
 	lua/playlist/rockbox_fm_presets.lua \
@@ -40,7 +39,6 @@ LUA_MODULES = \
 	lua/playlist/vimeo.lua \
 	lua/playlist/vocaroo.lua \
 	lua/playlist/twitch.lua \
-	lua/playlist/zapiks.lua \
 	lua/sd/fmc.lua \
 	lua/sd/jamendo.lua \
 	$(NULL)

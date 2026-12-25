@@ -213,7 +213,7 @@ vlc_player_GetAtoBLoopDeadline(vlc_player_t *player)
             return VLC_TICK_MIN;
         b_time = input->abloop_state[1].pos * input->length;
     }
-    return now + (b_time - ts) * input->rate;
+    return now + (vlc_tick_t) ((b_time - ts) / input->rate);
 }
 
 static void *
@@ -251,7 +251,6 @@ vlc_player_mainloop_Thread(void *data)
         vlc_list_foreach(input, &player->mainloop.stop_inputs, node)
         {
             input_Stop(input->thread);
-            input->stopping_reason = VLC_PLAYER_MEDIA_STOPPING_USER;
             vlc_player_input_HandleState(input, VLC_PLAYER_STATE_STOPPING,
                                          VLC_TICK_INVALID);
             vlc_player_destructor_AddStoppingInput(player, input);
@@ -976,7 +975,7 @@ vlc_player_SelectChapterIdx(vlc_player_t *player, size_t index)
     int ret = input_ControlPushHelper(input->thread, INPUT_CONTROL_SET_SEEKPOINT,
                                       &(vlc_value_t){ .i_int = index });
     if (ret == VLC_SUCCESS)
-        vlc_player_osd_Message(player, _("Chapter %ld"), index);
+        vlc_player_osd_Message(player, _("Chapter %zu"), index);
 }
 
 void
@@ -1108,7 +1107,23 @@ vlc_player_SetCurrentMedia(vlc_player_t *player, input_item_t *media)
 
     if (player->input)
     {
-        vlc_player_destructor_AddInput(player, player->input);
+        struct vlc_player_input *input = player->input;
+        if (media != NULL && input->eof_held)
+        {
+            vlc_value_t val = { .i_int = PLAYING_S };
+            int ret = input_ControlPushHelper(input->thread,
+                                              INPUT_CONTROL_SET_STATE, &val);
+            if (ret == VLC_SUCCESS)
+            {
+                /* Resumed, the held input ends by itself, after the fade-out of
+                 * its last picture if there is one: the media is opened when it
+                 * has stopped, like after an EOS. */
+                input->eof_held = false;
+                input->eof_released = true;
+                return VLC_SUCCESS;
+            }
+        }
+        vlc_player_destructor_AddInput(player, input);
         player->input = NULL;
     }
 
@@ -1378,6 +1393,7 @@ vlc_player_PreviousVideoFrame(vlc_player_t *player)
     struct vlc_player_input *input = vlc_player_get_input_locked(player);
     if (!input)
         return;
+    input->eof_held = false;
     input_ControlPushHelper(input->thread,
                             INPUT_CONTROL_SET_FRAME_PREVIOUS, NULL);
 }

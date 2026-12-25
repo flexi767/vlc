@@ -16,7 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Templates as T
 import QtQuick.Layouts
 
@@ -96,7 +96,7 @@ WindowDialog {
                     Layout.fillWidth: true
                     Layout.minimumWidth: implicitWidth
 
-                    color: root.colorContext.fg.primary
+                    color: root.Theme.fg.primary
                     text: qsTr("Select profile:")
                 }
 

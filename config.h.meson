@@ -49,6 +49,9 @@
 /* Define to 1 for stream output support. */
 #mesondefine ENABLE_SOUT
 
+/* UPnP server support */
+#mesondefine ENABLE_UPNP_SERVER
+
 /* Define if you want the VideoLAN manager support */
 #mesondefine ENABLE_VLM
 
@@ -63,9 +66,6 @@
 
 /* Define to 1 if you have the `aligned_alloc' function. */
 #mesondefine HAVE_ALIGNED_ALLOC
-
-/* AMD HQScaler supported */
-#mesondefine HAVE_AMF_SCALER
 
 /* Define to 1 if you have the <arpa/inet.h> header file. */
 #mesondefine HAVE_ARPA_INET_H

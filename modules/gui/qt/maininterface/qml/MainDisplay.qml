@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import VLC.Style
@@ -139,9 +138,6 @@ FocusScope {
 
         target: null
 
-        // Qt version check in disguise, only available starting with 6.5:
-        enabled: !!scaleAxis?.activeValueChanged
-
         // Default in QPlatformTheme::defaultThemeHint is 10
         dragThreshold: ((Application.styleHints?.startDragDistance ?? 10) * 4)
 
@@ -156,13 +152,7 @@ FocusScope {
             }
         }
 
-        Component.onCompleted: {
-            if (interfaceScalePinchHandler?.scaleAxis?.activeValueChanged) {
-                scaleAxis.activeValueChanged.connect(interfaceScalePinchHandler, onScaleAxisActiveValueChanged)
-            }
-        }
-
-        function onScaleAxisActiveValueChanged(delta) {
+        scaleAxis.onActiveValueChanged: (delta) => {
             if (delta < 0.25)
                 return
 
@@ -202,11 +192,8 @@ FocusScope {
         }
     }
 
-    ColorContext {
-        id: theme
-        palette: VLCStyle.palette
-        colorSet: ColorContext.View
-    }
+    Theme.palette: VLCStyle.palette
+    Theme.colorSet: Theme.View
 
     Loader {
         id: voronoiSnowLoader
@@ -317,11 +304,14 @@ FocusScope {
             implicitWidth: stackView.implicitWidth
             implicitHeight: stackView.implicitHeight
 
-            color: theme.bg.primary
+            color: g_mainDisplay.Theme.bg.primary
 
             layer.enabled: MainCtx.backdropBlurRequested() &&
                            (GraphicsInfo.shaderType === GraphicsInfo.RhiShader) &&
-                           (miniPlayer.visible || !!loaderUpdatePane.item?.visible)
+                           (miniPlayer.visible ||
+                            !!loaderUpdatePane.item?.visible ||
+                            sidebar.needExternalBackgroundProvider ||
+                            playlistLoader.needExternalBackgroundProvider)
 
             // Blurring requires to access neighbour pixels, thus the source texture should be bigger than
             // the effect so that the effect have access to the neighbor pixels for the pixels near the
@@ -342,11 +332,18 @@ FocusScope {
             // effect does not support having an extension area for postprocessing.
             layer.sourceRect: Qt.rect(stackView.x - edgeExtension,
                                       0,
-                                      Helpers.alignUp(stackView.width + (2 * edgeExtension), alignNumber),
-                                      Helpers.alignUp(height + edgeExtension, alignNumber))
+                                      Helpers.alignUpAtScale(stackView.width + (2 * edgeExtension), eDPR),
+                                      Helpers.alignUpAtScale(height + edgeExtension, eDPR))
+
+            // Before Qt 6.12, Qt derives the texture size from the ceiled logical size, which does
+            // not match the device pixel aligned size above when it is fractional (QTBUG-149373):
+            Binding on layer.textureSize {
+                when: MainCtx.qtVersion() < MainCtx.qtVersionCheck(6, 12, 0)
+                value: Qt.size(Math.round(stackViewParent.layer.sourceRect.width * stackViewParent.eDPR),
+                               Math.round(stackViewParent.layer.sourceRect.height * stackViewParent.eDPR))
+            }
 
             property real eDPR: MainCtx.effectiveDevicePixelRatio(Window.window) || 1.0
-            readonly property int alignNumber: Helpers.denominatorForFloat(eDPR)
 
             Connections {
                 target: MainCtx
@@ -357,21 +354,22 @@ FocusScope {
             }
 
             Rectangle {
-                // Extension of parent rectangle for edge and fractional scale alignment extension.
+                // Extension of parent rectangle for edge and device pixel alignment extension.
                 anchors.fill: parent
-                anchors.margins: -(stackViewParent.edgeExtension + fractionalScaleExtensionSize)
+                anchors.margins: -(stackViewParent.edgeExtension + devicePixelAlignmentExtensionSize)
 
-                // With fractional scale, if we align up the layer size to make sure the size is
-                // an integer, we also need to extend here because the background must cover the
-                // extension area. 8 should be enough for the fractions that we care (.25, .5, .75).
-                // Note that the background extension here does not consume additional video memory.
-                readonly property real fractionalScaleExtensionSize: (stackViewParent.alignNumber > 1 ? 8.0 : 0.0)
+                // Since we align up the layer size to device pixels, we also need to extend here
+                // because the background must cover the extension area, which is less than one
+                // device pixel. Note that the background extension here does not consume
+                // additional video memory.
+                readonly property real devicePixelAlignmentExtensionSize: Math.ceil(1.0 / stackViewParent.eDPR)
 
                 visible: stackViewParent.layer.enabled && (height > 0 && width > 0)
                 // We can't simply adjust the color because the color might not be opaque,
                 // so we use border instead. Note that border is always placed inside the
                 // rectangle:
                 border.width: -anchors.margins
+                border.pixelAligned: false
                 border.color: parent.color
                 color: "transparent"
             }
@@ -392,32 +390,66 @@ FocusScope {
 
                 blending: stackViewParent.color.a < (1.0 - Number.EPSILON)
 
+                effectRects: {
+                    let ret = []
+
+                    if (miniPlayer.visible || loaderUpdatePane.item?.visible)
+                        ret.push(bottomEffectRect)
+
+                    if (sidebar.needExternalBackgroundProvider)
+                        ret.push(leftEffectRect)
+
+                    if (playlistLoader.needExternalBackgroundProvider)
+                        ret.push(rightEffectRect)
+
+                    return ret
+                }
+
+                // For mini player and update pane:
                 // Each pass of the blur effect also suffers from the border neighbour pixel issue mentioned
                 // above, making all the borders problematic, to a less considerable extent. For that reason,
                 // we extend both the top and the bottom edges and use viewport to prevent overdraw:
-                effectRect: Qt.rect(-stackView.x,
-                                    stackView.height - stackViewParent.edgeExtension,
-                                    stackViewParent.width + 2 * stackViewParent.edgeExtension,
-                                    loaderUpdatePane.height + miniPlayer.height + 2 * stackViewParent.edgeExtension)
+                readonly property rect bottomEffectRect: Qt.rect(-stackView.x,
+                                                                 stackView.height - stackViewParent.edgeExtension,
+                                                                 stackViewParent.width + 2 * stackViewParent.edgeExtension,
+                                                                 loaderUpdatePane.height + miniPlayer.height + 2 * stackViewParent.edgeExtension)
+
+                // For side navigation pane when screen is small:
+                // We don't care edge extension here, since it becomes obvious only when the main view is scrolled (relevant with mini player).
+                readonly property rect leftEffectRect: Qt.rect(stackViewParent.edgeExtension,
+                                                               0.0,
+                                                               sidebar.width,
+                                                               sidebar.height)
+
+                // For side playlist pane when screen is small:
+                // We don't care edge extension here, since it becomes obvious only when the main view is scrolled (relevant with mini player).
+                readonly property rect rightEffectRect: Qt.rect(stackViewParent.edgeExtension +
+                                                                (sidebar.needExternalBackgroundProvider ? playlistLoader.x
+                                                                                                        : (playlistLoader.x - sidebar.width)),
+                                                                0.0,
+                                                                playlistLoader.width,
+                                                                playlistLoader.height)
 
                 // WARNING: We are not using `sourceVisualRect` because it is not trivial to guarantee that
                 //          the visual (`ShaderEffect`) scene graph sizing and sub-texturing are synchronized.
                 //          This can cause the visual to deviate from 1:1 representation of the texture
                 //          momentarily, leading to sizing glitches during initialization and animations.
 
-                effect: frostedGlassEffect
-
-                Widgets.FrostedGlassEffect {
+                // NOTE: This is a `Component`, the effect item is instantiated by `PartialEffect`:
+                effect: Widgets.FrostedGlassEffect {
                     id: frostedGlassEffect
 
-                    ColorContext {
-                        id: frostedTheme
-                        palette: VLCStyle.palette
-                        colorSet: ColorContext.Window
-                    }
+                    Theme.palette: VLCStyle.palette
+                    Theme.colorSet: Theme.Window
 
                     backgroundColor: (ready ? "transparent" : stackViewParent.color)
-                    tint: frostedTheme.bg.secondary
+                    tint: Theme.bg.secondary
+
+                    // We only care about edge extension in mini player (by checking if `index` is 0),
+                    // since it becomes obvious only when the main view is scrolled:
+                    required property int index
+
+                    readonly property bool forBottomArea: (miniPlayer.visible || !!loaderUpdatePane.item?.visible) && (index === 0)
 
                     // Prevent overdraw (the extension margin should not be painted).
                     // This also saves video memory compared to solely using visual rect.
@@ -428,16 +460,17 @@ FocusScope {
                     // view mode). Since we don't do texture extension in y-axis, we
                     // don't need to cover the edge extension in y-axis, which allows
                     // us to save some video memory (as opposed to `visualRect`).
-                    viewportRect: Qt.rect(stackView.x,
-                                          stackViewParent.edgeExtension,
-                                          stackView.width + (2 * stackViewParent.edgeExtension),
-                                          height - (2 * stackViewParent.edgeExtension))
+                    viewportRect: forBottomArea ? Qt.rect(stackView.x,
+                                                          stackViewParent.edgeExtension,
+                                                          stackView.width + (2 * stackViewParent.edgeExtension),
+                                                          height - (2 * stackViewParent.edgeExtension))
+                                                : Qt.rect(0.0, 0.0, 0.0, 0.0)
 
-                    visualRect: (stackView.width < stackViewParent.width) ? Qt.rect(stackViewParent.edgeExtension,
-                                                                                    viewportRect.y,
-                                                                                    width - (2 * stackViewParent.edgeExtension),
-                                                                                    viewportRect.height)
-                                                                          : Qt.rect(0, 0, 0, 0)
+                    visualRect: forBottomArea ? Qt.rect(stackViewParent.edgeExtension,
+                                                        viewportRect.y,
+                                                        width - (2 * stackViewParent.edgeExtension),
+                                                        viewportRect.height)
+                                              : Qt.rect(0, 0, 0, 0)
                 }
             }
 
@@ -466,40 +499,23 @@ FocusScope {
                 rightPadding: playlistLoader.shown ? 0 : VLCStyle.applicationHorizontalMargin
 
                 // Top-left corner rounding:
-                Widgets.AcrylicBackground {
+                // `RoundedCornerMask` replaces the area outside of the arc with anti-aliasing,
+                // regardless of the page content, but it requires RHI. Otherwise, we don't draw the rounded corner
+                Widgets.RoundedCornerMask {
                     id: topLeftCornerBackground
 
-                    z: 99
-                    color: sidebar.background.color
-                    visible: sidebar.visible && (stackViewTopLeftRadiusRectangle.topLeftRadius !== undefined)
-
                     anchors.left: stackView.left
-                    anchors.leftMargin: -1
+                    anchors.leftMargin: 0
                     anchors.top: stackView.top
 
-                    // (-1) is to prevent seams
-                    width: stackViewTopLeftRadiusRectangle.width - 1
-                    height: stackViewTopLeftRadiusRectangle.height - 1
+                    z: 99
 
-                    Rectangle {
-                        id: stackViewTopLeftRadiusRectangle
+                    width: VLCStyle.mainView_topLeftRadius
+                    height: VLCStyle.mainView_topLeftRadius
 
-                        width: (stackViewTopLeftRadiusRectangle.topLeftRadius * 2)
-                        height: (stackViewTopLeftRadiusRectangle.topLeftRadius * 2)
+                    visible: supported && sidebar.visible
 
-                        anchors.top: parent.top
-                        anchors.left: parent.left
-                        anchors.leftMargin: 1
-
-                        color: stackViewParent.color
-
-                        property real implicitTopLeftRadius: VLCStyle.mainView_topLeftRadius
-
-                        Component.onCompleted: {
-                            if (stackViewTopLeftRadiusRectangle.topLeftRadius !== undefined) // TODO: Directly set when minimum Qt is 6.7
-                                stackViewTopLeftRadiusRectangle.topLeftRadius = Qt.binding(() => stackViewTopLeftRadiusRectangle.implicitTopLeftRadius)
-                        }
-                    }
+                    color: sidebar.background.color
                 }
 
                 onCurrentItemChanged: {
@@ -524,7 +540,7 @@ FocusScope {
             }
         }
 
-        Rectangle {
+        MouseArea {
             id: smallScreenOverlay
 
             // overlay for smallscreens
@@ -537,18 +553,22 @@ FocusScope {
             height: parent.height - g_mainDisplay.displayMargin
 
             visible: VLCStyle.isScreenSmall && (playlistLoader.shown || (sidebar.visible && (sidebar.state === "expanded")))
-            color: "black"
-            opacity: 0.4
 
-            MouseArea {
+            hoverEnabled: true
+            onClicked:  pannelVisiblity.hideVisiblePanels()
+
+            // Capture WheelEvents before they reach stackView
+            onWheel: (wheel) => {
+                wheel.accepted = true
+            }
+
+            Rectangle {
                 anchors.fill: parent
-                hoverEnabled: true
-                onClicked:  pannelVisiblity.hideVisiblePanels()
+                anchors.leftMargin: sidebar.visible ? sidebar.width : 0.0
+                anchors.rightMargin: playlistLoader.shown ? playlistLoader.width : 0.0
 
-                // Capture WheelEvents before they reach stackView
-                onWheel: (wheel) => {
-                    wheel.accepted = true
-                }
+                color: "black"
+                opacity: 0.4
             }
         }
 
@@ -581,7 +601,14 @@ FocusScope {
 
             safeAreaLeftMargin: VLCStyle.applicationHorizontalMargin
 
-            useAcrylic: (VLCStyle.isScreenSmall ? (sidebar.state === "") : true) // See `694d51a7` for the reasoning.
+            useAcrylic: (VLCStyle.isScreenSmall ? (sidebar.state === "" && !sidebarTransition.running) : true) // See `694d51a7` for the reasoning.
+
+            // Otherwise `stackViewParent`'s layer effect becomes the background provider
+            background.visible: useAcrylic || (!MainCtx.backdropBlurRequested() || (GraphicsInfo.shaderType !== GraphicsInfo.RhiShader))
+
+            readonly property bool needExternalBackgroundProvider: (visible && !background?.visible)
+
+            view.fadingEdge.uniformBackdrop: useAcrylic
 
             NavigationBarContextMenu {
                 id: navigationBarContextMenu
@@ -645,8 +672,7 @@ FocusScope {
             states: State {
                 name: "expanded"
                 PropertyChanges {
-                    target: sidebar
-                    width: sidebar.implicitWidth
+                    sidebar.width: sidebar.implicitWidth
                 }
             }
 
@@ -708,6 +734,8 @@ FocusScope {
 
             readonly property bool shown: (status === Loader.Ready) && item.visible
 
+            readonly property bool needExternalBackgroundProvider: (shown && !item?.background?.visible)
+
             onVisibleChanged: {
                 if (!visible) {
                     stackView.focus = true
@@ -721,9 +749,8 @@ FocusScope {
             states: State {
                 name: "expanded"
                 PropertyChanges {
-                    target: playlistLoader
-                    width: playlistLoader.implicitWidth
-                    visible: true
+                    playlistLoader.width: playlistLoader.implicitWidth
+                    playlistLoader.visible: true
                 }
             }
 
@@ -757,10 +784,16 @@ FocusScope {
 
                 leftPadding: playqueueResizeHandle.visualBorder.width
                 rightPadding: VLCStyle.applicationHorizontalMargin
-                bottomPadding: VLCStyle.margin_normal + Math.max(VLCStyle.applicationVerticalMargin - g_mainDisplay.displayMargin, 0)
+                bottomPadding: Math.max(VLCStyle.applicationVerticalMargin - g_mainDisplay.displayMargin, 0)
                 topPadding: VLCStyle.layoutTitle_top_padding
 
                 useAcrylic: !VLCStyle.isScreenSmall
+
+                view.fadingEdge.pixelAlignedForDPR: !miniPlayer.visible
+                view.fadingEdge.uniformBackdrop: useAcrylic
+
+                // Otherwise `stackViewParent`'s layer effect becomes the background provider
+                background.visible: useAcrylic || (!MainCtx.backdropBlurRequested() || (GraphicsInfo.shaderType !== GraphicsInfo.RhiShader))
 
                 Navigation.parentItem: g_mainDisplay
                 Navigation.upItem: localTopbar
@@ -814,16 +847,20 @@ FocusScope {
 
         focus: !!item
 
-        property int _updateStatusOnDismissal: -1
-
         readonly property bool shouldShow: {
             if (!updateModelIsAvailable)
+                return false
+
+            if (DialogsProvider.updateDialogVisible)
                 return false
 
             if (UpdateModel.explicitCheck) {
                 return (UpdateModel.updateStatus !== UpdateModel.Unchecked)
             } else {
-                if (UpdateModel.updateStatus === _updateStatusOnDismissal)
+                if (sidebar.loaderUpdateButton.active && !sidebar.loaderUpdateButton.suppressed)
+                    return false
+
+                if (UpdateModel.updateStatus === UpdateModel.updateStatusOnAcknowledgment)
                     return false // already dismissed with the same status
 
                 switch (UpdateModel.updateStatus) {
@@ -842,8 +879,10 @@ FocusScope {
 
         function dismiss() {
             // This could be also be an assertion:
-            if (updateModelIsAvailable)
-                _updateStatusOnDismissal = UpdateModel.updateStatus
+            if (updateModelIsAvailable) {
+                UpdateModel.updateStatusOnAcknowledgment = UpdateModel.updateStatus
+                UpdateModel.explicitCheck = undefined // Resets the property
+            }
 
             height = 0.0
         }
@@ -851,12 +890,6 @@ FocusScope {
         onShouldShowChanged: {
             if (shouldShow)
                 height = Qt.binding(() => { return implicitHeight })
-        }
-
-        onActiveChanged: {
-            if (updateModelIsAvailable && !active) {
-                UpdateModel.explicitCheck = undefined // Resets the property
-            }
         }
 
         clip: (height < implicitHeight)
@@ -1106,7 +1139,7 @@ FocusScope {
             }
 
             width: VLCStyle.border
-            color: theme.separator
+            color: g_mainDisplay.Theme.separator
         }
 
         Widgets.HorizontalResizeHandle {

@@ -17,7 +17,6 @@
  *****************************************************************************/
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
 import QtQml.Models
@@ -41,7 +40,9 @@ T.ToolBar {
     // Not strictly necessary to set
     property PlaylistPane plListView: null
 
-    property bool _showCSD: MainCtx.clientSideDecoration && !(MainCtx.intfMainWindow.visibility === Window.FullScreen)
+    property bool _showCSD: MainCtx.clientSideDecoration
+                            && !(MainCtx.intfMainWindow.visibility === Window.FullScreen)
+                            && MainCtx.hasToolbarMenu
 
     hoverEnabled: true
 
@@ -50,14 +51,11 @@ T.ToolBar {
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                              implicitContentHeight + topPadding + bottomPadding)
 
-    ColorContext {
-        id: theme
-        colorSet: ColorContext.Window
-    }
+    Theme.colorSet: Theme.Window
 
     background: Widgets.AcrylicBackground {
-        tintColor: theme.bg.secondary
-        alternativeColor: theme.bg.primary
+        tintColor: root.Theme.bg.secondary
+        alternativeColor: root.Theme.bg.primary
     }
 
     contentItem:  Item {

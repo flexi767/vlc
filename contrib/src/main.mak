@@ -20,8 +20,8 @@ DATE := $(shell date +%Y%m%d)
 VPATH := $(TARBALLS)
 
 # Default Qt version
-QTBASE_VERSION_MAJOR := 6.8
-QTBASE_VERSION := $(QTBASE_VERSION_MAJOR).3
+QTBASE_VERSION_MAJOR := 6.12
+QTBASE_VERSION := $(QTBASE_VERSION_MAJOR).1
 
 # Common download locations
 GNU ?= https://ftpmirror.gnu.org/gnu
@@ -97,6 +97,7 @@ RANLIB ?= $(MAYBEHOST)ranlib
 endif
 STRIP ?= $(MAYBEHOST)strip
 WINDRES ?= $(MAYBEHOST)windres
+DLLTOOL ?= $(MAYBEHOST)dlltool
 
 ifdef HAVE_ANDROID
 ifneq ($(findstring $(origin CC),undefined default),)
@@ -193,10 +194,14 @@ EXTRA_CFLAGS += -fno-stack-check
 XCODE_FLAGS += OTHER_CFLAGS=-fno-stack-check
 endif
 
-cppcheck = $(shell printf '$(2)' | $(CC) $(CFLAGS) -E -dM - 2>/dev/null | grep -E $(1))
+cppcheck_flags = $(shell printf '$(2)' | $(CC) $(3) -E -dM - 2>/dev/null | grep -E $(1))
+cppcheck = $(call cppcheck_flags,$(1),$(2),$(CFLAGS))
+system_cppcheck = $(call cppcheck_flags,$(1),$(2),$(SYSTEM_CFLAGS))
 
 try_cxx_compile = $(shell printf '$(1)' | $(CXX) $(CXXFLAGS) $(2) -x c++ -c - -o /dev/null 2>/dev/null && echo true)
 
+# Keep the contrib include directory out of system package checks.
+SYSTEM_CFLAGS := $(CFLAGS) $(EXTRA_CFLAGS)
 EXTRA_CFLAGS += -I$(PREFIX)/include
 CPPFLAGS := $(CPPFLAGS) $(EXTRA_CFLAGS)
 CFLAGS := $(CFLAGS) $(EXTRA_CFLAGS)
@@ -245,6 +250,11 @@ BUILDLDFLAGS ?= $(BUILDCFLAGS)
 # Do not export variables above! Use HOSTVARS or BUILDVARS.
 
 ifdef HAVE_WIN32
+ifdef HAVE_GCC
+# Keep CMake from adding -lgcc_s to the generated pkg-config files.
+LDFLAGS += -static-libgcc
+endif
+
 define UCRT_HEADER_CHECK :=
 #include <crtdefs.h> \n
 #if defined(_UCRT) || (__MSVCRT_VERSION__ >= 0x1400) || (__MSVCRT_VERSION__ >= 0xE00 && __MSVCRT_VERSION__ < 0x1000) \n
@@ -386,6 +396,16 @@ CFLAGS := $(CFLAGS) -fembed-bitcode
 CXXFLAGS := $(CXXFLAGS) -fembed-bitcode
 endif
 
+# opt-out flags when --enable-sections is used
+CFLAGS_NO_SECTIONS := $(CFLAGS)
+CXXFLAGS_NO_SECTIONS := $(CXXFLAGS)
+
+ifdef ENABLE_SECTION_SPLIT
+CFLAGS := $(CFLAGS) -fdata-sections -ffunction-sections
+CXXFLAGS := $(CXXFLAGS) -fdata-sections -ffunction-sections
+endif
+
+
 # Add these flags after CMake consumed the CFLAGS/CXXFLAGS
 # CMake handles the optimization level with CMAKE_BUILD_TYPE
 # CMake handles LTO flags with INTERPROCEDURAL_OPTIMIZATION
@@ -411,6 +431,9 @@ ifdef ENABLE_LTO
 AUTOTOOLS_CFLAGS := $(AUTOTOOLS_CFLAGS) -flto
 AUTOTOOLS_CXXFLAGS := $(AUTOTOOLS_CXXFLAGS) -flto
 endif
+
+CFLAGS_NO_SECTIONS := $(CFLAGS_NO_SECTIONS) $(AUTOTOOLS_CFLAGS)
+CXXFLAGS_NO_SECTIONS := $(CXXFLAGS_NO_SECTIONS) $(AUTOTOOLS_CFLAGS)
 
 HOSTVARS := $(HOSTTOOLS) \
 	CPPFLAGS="$(CPPFLAGS)" \
@@ -579,7 +602,7 @@ MESONFLAGS = $(BUILD_DIR) $< --default-library static --prefix "$(PREFIX)" \
 ifndef WITH_OPTIMIZATION
 MESONFLAGS += --buildtype debug
 else
-MESONFLAGS += --buildtype debugoptimized
+MESONFLAGS += --buildtype debugoptimized -Db_ndebug=true
 endif
 ifdef ENABLE_LTO
 MESONFLAGS += -Db_lto=true
@@ -655,7 +678,7 @@ else
 endif
 QT_HOST_PATH := -DQT_HOST_PATH=$(QT_HOST_PREFIX) -DQT_HOST_PATH_CMAKE_DIR=$(QT_HOST_LIBS)/cmake
 endif
-QT_CMAKE_CONFIG := -DCMAKE_TOOLCHAIN_FILE=$(PREFIX)/lib/cmake/Qt6/qt.toolchain.cmake $(QT_HOST_PATH) --log-level=STATUS
+QT_CMAKE_CONFIG := -DCMAKE_TOOLCHAIN_FILE=$(PREFIX)/lib/cmake/Qt6/qt.toolchain.cmake $(QT_HOST_PATH) -DQT_GENERATE_SBOM=OFF --log-level=STATUS
 ifdef QT_USES_SYSTEM_TOOLS
 # We checked the versions match, assume we know what we're going
 QT_CMAKE_CONFIG += -DQT_NO_PACKAGE_VERSION_CHECK=TRUE
@@ -694,8 +717,25 @@ PYTHON_VENV = $(BUILDPREFIX)/python-venv
 PYTHON_ACTIVATE = . $(PYTHON_VENV)/bin/activate
 PYTHON_INSTALL = $(HOSTVARS) $(PYTHON_VENV)/bin/pip3 install ./$<
 
-.python-venv:
+# The site-packages directory of the venv is named after the Python version,
+# like python3.13: what is installed there is lost on a Python upgrade.
+# The venv keeps a marker named after it, and is created again from scratch
+# when Python does not match the marker anymore.
+PYTHON_SITEPACKAGES := $(shell python3 -c 'import sys; print("python%d.%d%s" % (sys.version_info[0], sys.version_info[1], getattr(sys, "abiflags", "")))' 2>/dev/null)
+ifeq ($(PYTHON_SITEPACKAGES),)
+PYTHON_SITEPACKAGES := python3
+endif
+PYTHON_VENV_DEPS = $(PYTHON_VENV)/$(PYTHON_SITEPACKAGES).deps
+
+# The marker holds the site-packages directory of the venv
+$(PYTHON_VENV_DEPS):
+	$(RM) -R "$(PYTHON_VENV)"
 	python3 -m venv $(PYTHON_VENV)
+	$(PYTHON_VENV)/bin/python3 -c 'import site; print(site.getsitepackages()[0])' > $@
+
+# The venv is shared by the build directories: each one installs its Python
+# packages again when the venv is newer than its own stamp.
+.python-venv: $(PYTHON_VENV_DEPS)
 	touch $@
 
 #
@@ -757,7 +797,7 @@ prebuilt: vlc-contrib-$(HOST)-latest.tar.zst
 	$(RM) -r $(PREFIX)
 	$(UNPACK)
 	mv $(HOST) $(PREFIX)
-	cd $(PREFIX) && $(abspath $(SRC))/change_prefix.sh
+	cd $(PREFIX) && $(abspath $(SRC))/change_prefix.sh "" "$(or $(QT_HOST_PREFIX),$(BUILDPREFIX))"
 	# Regenerate the machine file with local tool paths, without rebuilding dependencies.
 	install -d "$(PREFIX)/share/meson/$(CROSS_OR_NATIVE)"
 	PREFIX="$(PREFIX)" \
@@ -774,7 +814,7 @@ package: install
 	cd tmp/$(notdir $(PREFIX)); \
 		cd share; rm -Rf man doc gtk-doc info lua projectM; cd ..; \
 		rm -Rf man sbin etc lib/lua lib/sidplay
-	cd tmp/$(notdir $(PREFIX)) && $(abspath $(SRC))/change_prefix.sh $(PREFIX)
+	cd tmp/$(notdir $(PREFIX)) && $(abspath $(SRC))/change_prefix.sh "$(PREFIX)" "$(or $(QT_HOST_PREFIX),$(BUILDPREFIX))"
 ifneq ($(notdir $(PREFIX)),$(HOST))
 	(cd tmp && mv $(notdir $(PREFIX)) $(HOST))
 endif
@@ -940,6 +980,7 @@ MESON_CROSSFILE_ENV = $(HOSTTOOLS) \
 
 ifdef HAVE_WIN32
 	MESON_CROSSFILE_ENV += WINDRES="$(WINDRES)"
+	MESON_CROSSFILE_ENV += DLLTOOL="$(DLLTOOL)"
 endif
 
 ifdef HAVE_DARWIN_OS

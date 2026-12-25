@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 
@@ -43,11 +42,9 @@ Widgets.PageExt {
         grid.positionViewAtBeginningAnimated()
     }
 
-    Widgets.ExpandGridItemView {
+    contentItem: Widgets.ExpandGridItemView {
         //settings
         id: grid
-
-        anchors.fill: parent
 
         focus: true
 
@@ -75,16 +72,16 @@ Widgets.PageExt {
             image: {
                 if (is_dummy) {
                     return SVGColorImage.colorize("qrc:///placeholder/add_service.svg")
-                        .color1(this.colorContext.fg.secondary)
-                        .accent(this.colorContext.accent)
+                        .color1(this.Theme.fg.secondary)
+                        .accent(this.Theme.accent)
                         .uri()
                 } else if (model.artwork && model.artwork.toString() !== "") {
                     //if the source is a qrc artwork, we should colorize it
                     if (model.artwork.toString().match(/qrc:\/\/.*svg/))
                     {
                         return SVGColorImage.colorize(model.artwork)
-                            .color1(this.colorContext.fg.secondary)
-                            .accent(this.colorContext.accent)
+                            .color1(this.Theme.fg.secondary)
+                            .accent(this.Theme.accent)
                             .uri()
                     }
 
@@ -97,7 +94,7 @@ Widgets.PageExt {
 
             fallbackImage: {
                 return SVGColorImage.colorize("qrc:///sd/directory.svg")
-                    .color1(this.colorContext.fg.secondary)
+                    .color1(this.Theme.fg.secondary)
                     .uri()
             }
 
@@ -112,7 +109,7 @@ Widgets.PageExt {
                 if (select)
                     grid.selectionModel.updateSelection(modifier, grid.currentIndex, index)
                 grid.currentIndex = index
-                grid.currentItem.forceActiveFocus(Qt.MouseFocusReason)
+                grid.setCurrentItemFocus(Qt.MouseFocusReason)
             }
 
             onContextMenuButtonClicked: (menuParent, globalMousePos) => {

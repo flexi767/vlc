@@ -350,6 +350,15 @@ static const char *const ppsz_align_descriptions[] =
     "The wallpaper mode allows you to display the video as the desktop " \
     "background." )
 
+#define VIDEO_FADE_IN_TEXT N_("Fade-in duration (ms)")
+#define VIDEO_FADE_IN_LONGTEXT N_( \
+    "Fade the video in from black over 0 to 10000 ms. " \
+    "The default of 0 ms disables fade-in." )
+#define VIDEO_FADE_OUT_TEXT N_("Fade-out duration (ms)")
+#define VIDEO_FADE_OUT_LONGTEXT N_( \
+    "Fade the last picture out to black over 0 to 10000 ms. " \
+    "The default of 0 ms disables fade-out." )
+
 #define VIDEO_TITLE_SHOW_TEXT N_("Show media title on video")
 #define VIDEO_TITLE_SHOW_LONGTEXT N_( \
     "Display the title of the video on top of the movie.")
@@ -539,6 +548,17 @@ static const char *const fit_descriptions[] = {
 #define MOUSE_EVENTS_TEXT N_("Mouse events")
 #define MOUSE_EVENTS_LONGTEXT N_( \
     "This enables handling of mouse clicks on the video." )
+
+#define MOUSE_PAUSE_POLICY_TEXT N_("Mouse Pause Policy")
+#define MOUSE_PAUSE_POLICY_LONGTEXT N_(\
+    "This controls how pause on mouse click is handled")
+
+static const char *const ppsz_mouse_pause_policy_values[] = {
+    "auto", "disabled", "pause-on-released"
+};
+
+static const char *const ppsz_mouse_pause_policy_descriptions[] =
+   { N_("Auto"), N_("Disabled"), N_("Toggle pause immediately on mouse released") };
 
 /*****************************************************************************
  * Input
@@ -814,9 +834,15 @@ static const char* const ppsz_restore_playback_desc[] = {
 #define SPU_LONGTEXT N_( \
     "You can completely disable the sub-picture processing.")
 
-#define SPU_FULL_TEXT N_("Display sub-pictures on full window")
+#define SPU_FULL_TEXT N_("Sub-pictures display area")
 #define SPU_FULL_LONGTEXT N_( \
-    "It allows showing subtitles in black bars.")
+    "Area to use to position and scale sub-pictures.")
+static const int ppsz_spu_fill_mode[] = {
+    VLC_SUBPICTURE_AREA_VIDEO, VLC_SUBPICTURE_AREA_WINDOW, VLC_SUBPICTURE_AREA_VIDEO_CROP,
+};
+static const char * const ppsz_spu_fill_mode_text[] = {
+    N_("Inside Video"), N_("In Full Window"), N_("Inside Cropped Video"),
+};
 
 #define SECONDARY_SUB_POSITION_TEXT N_("Position of secondary subtitles")
 #define SECONDARY_SUB_POSITION_LONGTEXT N_( \
@@ -1681,6 +1707,9 @@ vlc_module_begin ()
               KEYBOARD_EVENTS_LONGTEXT )
     add_bool( "mouse-events", true, MOUSE_EVENTS_TEXT,
               MOUSE_EVENTS_LONGTEXT )
+    add_string( "mouse-pause-policy", ppsz_mouse_pause_policy_values[0], MOUSE_PAUSE_POLICY_TEXT,
+              MOUSE_PAUSE_POLICY_LONGTEXT);
+        change_string_list(ppsz_mouse_pause_policy_values, ppsz_mouse_pause_policy_descriptions)
     add_bool( "video-on-top", false, VIDEO_ON_TOP_TEXT,
               VIDEO_ON_TOP_LONGTEXT )
     add_bool( "video-wallpaper", false, WALLPAPER_TEXT,
@@ -1688,6 +1717,12 @@ vlc_module_begin ()
     add_integer("disable-screensaver", 1, SS_TEXT, SS_LONGTEXT)
         change_integer_list(screensaver_values, screensaver_texts)
 
+    add_integer_with_range("video-fade-in", 0, 0, 10000,
+                           VIDEO_FADE_IN_TEXT, VIDEO_FADE_IN_LONGTEXT)
+        change_safe()
+    add_integer_with_range("video-fade-out", 0, 0, 10000,
+                           VIDEO_FADE_OUT_TEXT, VIDEO_FADE_OUT_LONGTEXT)
+        change_safe()
     add_bool( "video-title-show", true, VIDEO_TITLE_SHOW_TEXT,
               VIDEO_TITLE_SHOW_LONGTEXT )
         change_safe()
@@ -1789,7 +1824,8 @@ vlc_module_begin ()
 
     add_bool( "spu", true, SPU_TEXT, SPU_LONGTEXT )
         change_safe ()
-    add_bool( "spu-fill", true, SPU_FULL_TEXT, SPU_FULL_LONGTEXT )
+    add_integer( "spu-fill", VLC_SUBPICTURE_AREA_WINDOW, SPU_FULL_TEXT, SPU_FULL_LONGTEXT )
+        change_integer_list( ppsz_spu_fill_mode, ppsz_spu_fill_mode_text )
         change_safe ()
     add_bool( "osd", true, OSD_TEXT, OSD_LONGTEXT )
     add_module("text-renderer", "text renderer", "any",
@@ -2161,8 +2197,10 @@ vlc_module_begin ()
 #endif
 #ifdef HAVE_DBUS
     add_bool( "dbus", false, DBUS_TEXT, DBUS_LONGTEXT )
+        change_volatile()
 #endif
     add_bool( "media-library", false, ML_TEXT, ML_LONGTEXT )
+        change_volatile()
     add_bool( "playlist-tree", false, PLTREE_TEXT, PLTREE_LONGTEXT )
 
     add_string( "open", "", OPEN_TEXT, OPEN_LONGTEXT )

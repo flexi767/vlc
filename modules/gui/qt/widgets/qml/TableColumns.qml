@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 
@@ -40,12 +39,6 @@ Item {
     property int titleCover_width: VLCStyle.trackListAlbumCover_width
     property int titleCover_height: VLCStyle.trackListAlbumCover_heigth
     property int titleCover_radius: VLCStyle.trackListAlbumCover_radius
-
-    // function (model) -> [string...]
-    // implement this function to show labels in title Cover
-    property var titlecoverLabels: function(model) {
-        return []
-    }
 
     // function (rowModel, colModel) -> string
     // implement this function for providing custom text for title column
@@ -117,7 +110,7 @@ Item {
                 playCoverShowPlay: (titleDel.currentlyFocused || titleDel.containsMouse)
                 playIconSize: VLCStyle.play_cover_small
                 radius: root.titleCover_radius
-                color: titleDel.colorContext.bg.secondary
+                color: titleDel.Theme.bg.secondary
 
 
                 Connections {
@@ -128,23 +121,6 @@ Item {
                     }
                     function onPooled() {
                         cover.releaseResources()
-                    }
-                }
-
-                imageOverlay: Item {
-                    width: cover.width
-                    height: cover.height
-
-                    Widgets.VideoQualityLabels {
-                        anchors {
-                            top: parent.top
-                            right: parent.right
-                            topMargin: VLCStyle.margin_xxsmall
-                            leftMargin: VLCStyle.margin_xxsmall
-                            rightMargin: VLCStyle.margin_xxsmall
-                        }
-
-                        labels: root.titlecoverLabels(titleDel.rowModel)
                     }
                 }
 
@@ -182,13 +158,13 @@ Item {
                 font.pixelSize: VLCStyle.icon_tableHeader
 
                 text: VLCIcons.album_cover
-                color: titleHeadDel.colorContext.fg.secondary
+                color: titleHeadDel.Theme.fg.secondary
             }
 
             TitleHeaderText {
                 height: parent.height
 
-                color: titleHeadDel.colorContext.fg.secondary
+                color: titleHeadDel.Theme.fg.secondary
 
                 text: titleHeadDel.colModel.text ?? ""
             }
@@ -207,7 +183,7 @@ Item {
 
             text: VLCIcons.time
             font.pixelSize: VLCStyle.icon_tableHeader
-            color: parent.colorContext.fg.secondary
+            color: parent.Theme.fg.secondary
         }
     }
 
@@ -227,7 +203,7 @@ Item {
         TitleHeaderText {
             height: parent.height
 
-            color: titleHeaderTextDel.colorContext.fg.secondary
+            color: titleHeaderTextDel.Theme.fg.secondary
 
             text: titleHeaderTextDel.colModel.text ?? ""
         }
@@ -245,8 +221,8 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             text: timeDel.rowModel?.[timeDel.colModel.criteria]?.formatShort() ?? ""
             color: timeDel.selected
-                ? timeDel.colorContext.fg.highlight
-                : timeDel.colorContext.fg.primary
+                ? timeDel.Theme.fg.highlight
+                : timeDel.Theme.fg.primary
         }
     }
 
@@ -298,8 +274,8 @@ Item {
                       : ""
 
                 color: source.selected
-                    ? source.colorContext.fg.highlight
-                    : source.colorContext.fg.primary
+                    ? source.Theme.fg.highlight
+                    : source.Theme.fg.primary
 
             }
         }
@@ -316,8 +292,8 @@ Item {
             text: (visible) ? root.getCriterias(source.colModel, source.rowModel) : ""
 
             color: source.selected
-                ? source.colorContext.fg.highlight
-                : source.colorContext.fg.secondary
+                ? source.Theme.fg.highlight
+                : source.Theme.fg.secondary
         }
     }
 

@@ -16,7 +16,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Templates as T
 
 import VLC.Style
@@ -35,13 +34,10 @@ T.ProgressBar {
     from: 0
     to: 100
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-        colorSet: ColorContext.Window
-    }
+    Theme.colorSet: Theme.Window
 
     background: Rectangle {
-        color: theme.bg.primary
+        color: control.Theme.bg.primary
     }
 
     contentItem: Column {
@@ -49,16 +45,15 @@ T.ProgressBar {
         spacing: VLCStyle.margin_small
 
         Item {
+            id: progressBar
+
             anchors.left: parent.left
             anchors.right: parent.right
 
             implicitHeight: VLCStyle.heightBar_xxsmall
             implicitWidth: 200
 
-            ColorContext {
-                id: progressBarTheme
-                colorSet: ColorContext.Slider
-            }
+            Theme.colorSet: Theme.Slider
 
             Rectangle {
                 anchors.left: parent.left
@@ -67,7 +62,7 @@ T.ProgressBar {
 
                 implicitHeight: VLCStyle.heightBar_xxxsmall
 
-                color: progressBarTheme.bg.primary
+                color: progressBar.Theme.bg.primary
             }
 
             Rectangle {
@@ -81,8 +76,7 @@ T.ProgressBar {
 
                 visible: !control.indeterminate
 
-
-                color: progressBarTheme.accent
+                color: progressBar.Theme.accent
             }
 
             Rectangle {
@@ -100,7 +94,7 @@ T.ProgressBar {
                 radius: height / 2
                 visible: control.indeterminate
 
-                color: progressBarTheme.accent
+                color: progressBar.Theme.accent
 
                 SequentialAnimation on position {
                     loops: Animation.Infinite

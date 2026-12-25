@@ -17,7 +17,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQml.Models
 
 import VLC.MediaLibrary
@@ -43,7 +42,7 @@ Widgets.TableViewExt {
             verticalAlignment: Text.AlignVCenter
             font.pixelSize: VLCStyle.icon_tableHeader
             text: VLCIcons.history
-            color: parent.colorContext.fg.secondary
+            color: parent.Theme.fg.secondary
         }
     }
 

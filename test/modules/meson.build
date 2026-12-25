@@ -178,6 +178,17 @@ vlc_tests += {
 }
 
 vlc_tests += {
+    'name' : 'test_modules_codec_cdg',
+    'sources' : files('codec/decoder.c', '../src/input/decoder.c',
+                      '../../modules/codec/cdg.c'),
+    'suite' : ['modules', 'test_modules'],
+    'c_args' : ['-DENABLE_TEST', '-DMODULE_NAME=cdg_test',
+                '-DMODULE_STRING="cdg_test"'],
+    'link_with' : [libvlc, libvlccore],
+    'module_depends' : ['packetizer_copy']
+}
+
+vlc_tests += {
     'name' : 'test_modules_video_output_opengl_filters',
     'sources' : files(
         'video_output/opengl/filters.c',
@@ -212,7 +223,8 @@ vlc_tests += {
         '../../modules/video_output/opengl/importer.h'),
     'suite' : ['modules', 'test_modules'],
     'link_with' : [libvlc, libvlccore, libvlc_opengles],
-    'c_args' : ['-DVLC_TEST_OPENGL_API=VLC_OPENGL_ES2'],
+    'c_args' : ['-DVLC_TEST_OPENGL_API=VLC_OPENGL_ES2', '-DUSE_OPENGL_ES2'],
+    'dependencies' : [opengles2_headers],
     'module_depends' : vlc_plugins_targets.keys(),
     'enabled' : opengles2_dep.found(),
 }
@@ -257,4 +269,12 @@ vlc_tests += {
     'suite' : ['modules', 'test_modules'],
     'link_with' : [libvlc, libvlccore],
     'module_depends' : vlc_plugins_targets.keys()
+}
+
+vlc_tests += {
+    'name' : 'test_modules_video_filter_blend',
+    'sources' : files('video_filter/blend.c'),
+    'suite' : ['modules', 'test_modules'],
+    'link_with' : [libvlc, libvlccore],
+    'module_depends' : ['blend']
 }

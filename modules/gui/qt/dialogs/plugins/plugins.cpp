@@ -240,7 +240,7 @@ ExtensionTab::ExtensionTab( qt_intf_t *p_intf_ )
 
     // Model
     ExtensionListModel *model =
-      new ExtensionListModel( extList, ExtensionsManager::getInstance( p_intf ) );
+      new ExtensionListModel( extList, ExtensionsManager::getInstance() );
     extList->setModel( model );
 
     // Buttons' layout
@@ -254,7 +254,7 @@ ExtensionTab::ExtensionTab( qt_intf_t *p_intf_ )
     buttonsBox->addButton( butMoreInfo, QDialogButtonBox::ActionRole );
 
     // Reload button
-    ExtensionsManager *EM = ExtensionsManager::getInstance( p_intf );
+    ExtensionsManager *EM = ExtensionsManager::getInstance();
     QPushButton *reload = new QPushButton( QIcon( ":/menu/update.svg" ),
                                            qtr( "Reload extensions" ),
                                            this );
@@ -421,7 +421,7 @@ AddonsTab::AddonsTab( qt_intf_t *p_intf_ ) : QVLCFrame( p_intf_ )
     // Update button
     QPushButton *reposyncButton = new QPushButton( QIcon( ":/menu/update.svg" ),
                                               qtr("Find more addons online") );
-    reposyncButton->setSizePolicy( QSizePolicy::Ignored, QSizePolicy::Preferred );
+    reposyncButton->setSizePolicy( QSizePolicy::Minimum, QSizePolicy::Preferred );
     switchStack->insertWidget( ONLYLOCALADDONS, reposyncButton );
     switchStack->setCurrentIndex( ONLYLOCALADDONS );
     connect( reposyncButton, &QPushButton::clicked, this, &AddonsTab::reposync );

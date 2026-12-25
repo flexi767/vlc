@@ -17,11 +17,9 @@
  *****************************************************************************/
 import QtQuick
 import QtQuick.Window
-import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQml.Models
 import QtQml
-
 
 import VLC.Widgets as Widgets
 import VLC.MainInterface
@@ -96,47 +94,37 @@ Widgets.PageExt {
     function setCurrentItemFocus(reason) {
         if (foldersSection.visible)
             foldersSection.setCurrentItemFocus(reason);
+        else if (computerSection.visible)
+            computerSection.setCurrentItemFocus(reason);
         else if (deviceSection.visible)
             deviceSection.setCurrentItemFocus(reason);
         else if (lanSection.visible)
             lanSection.setCurrentItemFocus(reason);
     }
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-        colorSet: ColorContext.View
-    }
+    Theme.colorSet: Theme.View
 
     //FIXME use the right xxxLabel class
     T.Label {
         anchors.centerIn: parent
 
-        visible: (foldersSection.model.count === 0 && deviceSection.model.count === 0
-                  &&
-                  lanSection.model.count === 0)
+        visible: [foldersSection, computerSection, deviceSection, lanSection]
+                 .every(section => !section.model.loading && section.model.count === 0)
 
         font.pixelSize: VLCStyle.fontHeight_xxlarge
-        color: root.activeFocus ? theme.accent : theme.fg.primary
+        color: root.activeFocus ? root.Theme.accent : root.Theme.fg.primary
         text: qsTr("No network shares found")
     }
 
-    Flickable {
+    contentItem: Flickable {
         id: flickable
 
-        anchors.fill: parent
-
-        anchors.leftMargin: root.leftPadding
-        anchors.rightMargin: root.rightPadding
-
-        ScrollBar.vertical: Widgets.ScrollBarExt { }
+        T.ScrollBar.vertical: Widgets.ScrollBarExt { }
 
         flickableDirection: Flickable.AutoFlickIfNeeded
         boundsBehavior: Flickable.StopAtBounds
 
-        focus: true
-
-        pixelAligned: (MainCtx.qtVersion() >= MainCtx.qtVersionCheck(6, 2, 5)) // QTBUG-103996
-                      && (Screen.pixelDensity >= VLCStyle.highPixelDensityThreshold) // no need for sub-pixel alignment with high pixel density
+        pixelAligned: (Screen.pixelDensity >= VLCStyle.highPixelDensityThreshold) // no need for sub-pixel alignment with high pixel density
 
         contentWidth: column.width
         contentHeight: column.height

@@ -30,11 +30,7 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 Function AppExecAs
-  ${If} ${AtLeastWinVista}
     Exec '"$WINDIR\explorer.exe" "$INSTDIR\vlc.exe"'
-  ${Else}
-    Exec '$INSTDIR\vlc.exe'
-  ${Endif}
 FunctionEnd
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -306,10 +302,8 @@ Function CheckRunningProcesses
     goto end
 
     stop:
-    ${nsProcess::Unload}
     MessageBox MB_OK|MB_ICONEXCLAMATION "$(MessageBox_InstallAborted)"
     Quit
 
     end:
-    ${nsProcess::Unload}
 FunctionEnd

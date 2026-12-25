@@ -16,10 +16,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
  *****************************************************************************/
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Templates as T
 import QtQuick.Layouts
-
 
 import VLC.MainInterface
 import VLC.Style
@@ -65,10 +63,6 @@ FocusScope {
         popup.close()
     }
 
-    readonly property ColorContext colorContext: ColorContext {
-        id: theme
-    }
-
     Widgets.IconToolButton {
         id: iconButton
 
@@ -104,11 +98,14 @@ FocusScope {
             implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
                                      implicitContentHeight + topPadding + bottomPadding)
 
-            closePolicy: Popup.NoAutoClose
+            closePolicy: T.Popup.NoAutoClose
+
+            // popups inherit from their window, follow the search box
+            Theme.palette: root.Theme.palette
 
             Binding on closePolicy {
                 when: textField.text.length === 0
-                value: Popup.CloseOnPressOutside
+                value: T.Popup.CloseOnPressOutside
             }
 
             height: 0
@@ -128,7 +125,7 @@ FocusScope {
             component EnterExitTransition : Transition {
                 id: transition
 
-                property alias to: animation.to
+                property alias animation: animation
 
                 NumberAnimation {
                     id: animation
@@ -148,20 +145,18 @@ FocusScope {
 
             enter: EnterExitTransition {
                 // NOTE: It is intentional that `from` is not used.
-                to: popup.implicitHeight
+                animation.to: popup.implicitHeight
             }
 
             exit: EnterExitTransition {
                 // NOTE: It is intentional that `from` is not used.
-                to: 0.0
+                animation.to: 0.0
             }
 
             contentItem: TextFieldExt {
                 id: textField
 
                 property bool _keyPressed: false
-
-                colorContext.palette: theme.palette
 
                 implicitWidth: VLCStyle.widthSearchInput
 

@@ -69,12 +69,25 @@ pulse_dep = dependency('libpulse', version: '>= 6.0', required: get_option('puls
 # ALSA
 alsa_dep = dependency('alsa', version: '>= 1.0.24', required: get_option('alsa'))
 
-# JACK (TODO: set required based on a get_option())
-jack_dep = dependency('jack', version: '>= 1.9.7', required: false)
-if not jack_dep.found()
-    # Try jack1 instead
-    jack_dep = dependency('jack', version: ['>= 0.120.1', '< 1.0'],
-        required: false)
+# GStreamer video decoder, chroma conversion and OpenGL interop
+gst_option = get_option('gst-decode')
+gst_app_dep = dependency('gstreamer-app-1.0', required: gst_option)
+gst_video_dep = dependency('gstreamer-video-1.0', required: gst_option)
+gst_allocators_dep = dependency('gstreamer-allocators-1.0', required: gst_option)
+gst_deps = [gst_app_dep, gst_video_dep, gst_allocators_dep]
+have_gst_decode = gst_app_dep.found() and gst_video_dep.found() and gst_allocators_dep.found()
+
+# Linux DVB scanner and MPEG-TS demuxer and muxer
+libdvbpsi_dep = dependency('libdvbpsi', version: '>= 1.2.0', required: get_option('libdvbpsi'))
+
+# JACK2 or JACK1
+jack_dep = disabler()
+if get_option('jack').allowed()
+    jack_dep = dependency('jack', version: '>= 1.9.7', required: false)
+    if not jack_dep.found()
+        jack_dep = dependency('jack', version: ['>= 0.120.1', '< 1.0'],
+            required: get_option('jack'))
+    endif
 endif
 
 frameworks = {}
@@ -162,6 +175,7 @@ ksuser_lib = cc.find_library('ksuser',
 
 # Helper libraries for modules
 # These are helper libraries used by some modules
+vlc_private_libs = []
 
 # PipeWire helper library
 if pipewire_dep.found()
@@ -170,9 +184,12 @@ if pipewire_dep.found()
         include_directories: [include_directories('audio_output'), vlc_include_dirs],
         dependencies: [libvlccore_dep, pipewire_dep],
         link_with: [vlc_libcompat],
+        link_args: gc_sections_linkargs,
+        version: '0.0.0',
         install: true,
-        install_dir: libdir_path,
+        install_dir: pkglibdir_path,
     )
+    vlc_private_libs += libvlc_pipewire
 else
     libvlc_pipewire = disabler()
 endif
@@ -184,9 +201,12 @@ if pulse_dep.found()
         include_directories: [include_directories('audio_output'), vlc_include_dirs],
         dependencies: [libvlccore_dep, pulse_dep],
         link_with: [vlc_libcompat],
+        link_args: gc_sections_linkargs,
+        version: '0.0.0',
         install: true,
-        install_dir: libdir_path,
+        install_dir: pkglibdir_path,
     )
+    vlc_private_libs += libvlc_pulse
 else
     libvlc_pulse = disabler()
 endif
@@ -204,6 +224,7 @@ mtp_dep = dependency('libmtp', version: '>=1.0.0', required: get_option('mtp'))
 avformat_dep = dependency('libavformat', version: '>= 58.76.100', required: get_option('avformat'))
 avcodec_dep  = dependency('libavcodec', version: '>= 58.134.100', required: get_option('avcodec'))
 avutil_dep   = dependency('libavutil', version: '>= 56.70.100', required: false)
+swresample_dep = dependency('libswresample', version: '>= 6.1.100', required: get_option('swresample'))
 
 # Freetype, used by text_renderer and ASS access
 freetype_dep = dependency('freetype2', 'freetype', required: get_option('freetype'))
@@ -387,6 +408,7 @@ if get_option('qt').allowed() and qt6_dep.found()
         files('gui/qt/vlc-qt-check.cpp'),
         dependencies: [qt6_dep, qt_extra_deps],
         include_directories: [vlc_include_dirs],
+        link_args: gc_sections_linkargs,
         build_by_default: enable_qt_check,
         install: enable_qt_check,
         install_dir: pkglibexecdir_path,
@@ -406,10 +428,6 @@ if host_system == 'windows'
     )
     win_extra_sources += windows_rc.compile_resources(
         module_rc,
-        include_directories: [
-            vlc_src_root / 'share',
-            vlc_src_root / 'extras/package/win32',
-        ],
     )
 endif
 
@@ -421,9 +439,30 @@ endif
 # array is then iterated over and a library is defined for each
 # entry with the needed build definition for a VLC plugin.
 #
+
+# A plugin is loaded with dlopen() and libvlccore only looks up its entry
+# points by name, so nothing else may be exported. The autotools build gets
+# this from libtool's -export-symbols-regex ^vlc_entry; here the first export
+# mechanism accepted by the linker is used:
+#  - a version script (GNU ld, gold, lld, mold),
+#  - -exported_symbol, which takes wildcards too (ld64, ld64.lld).
+# On Windows and OS/2, the entry points are declared with __declspec(dllexport)
+# (DLL_SYMBOL in vlc_plugin.h), which already disables the automatic export of
+# every other symbol.
+vlc_plugin_link_args = []
+vlc_plugin_link_depends = []
+vlc_plugin_version_script = meson.current_source_dir() / 'vlc_plugin.map'
+if cc.has_link_argument('-Wl,--version-script=' + vlc_plugin_version_script)
+    vlc_plugin_link_args += '-Wl,--version-script=' + vlc_plugin_version_script
+    vlc_plugin_link_depends += files('vlc_plugin.map')
+elif cc.has_link_argument('-Wl,-exported_symbol,_vlc_entry*')
+    vlc_plugin_link_args += '-Wl,-exported_symbol,_vlc_entry*'
+endif
+
 vlc_plugins_targets = {}
 vlc_plugins_targets_array = []
 vlc_plugins_manifest = {}
+
 foreach module : vlc_modules
     if not module.has_key('name')
         error('Got invalid vlc_modules entry without \'name\' key')
@@ -468,6 +507,13 @@ foreach module : vlc_modules
         continue
     endif
 
+    if not module_enabled.get(module['name'], modules_enabled_by_default)
+        vlc_plugins_manifest += {
+            module['name']: module + { 'enabled': false }
+        }
+        continue
+    endif
+
     common_args = [
         '-DMODULE_STRING="@0@"'.format(module['name']),
         '-DVLC_DYNAMIC_PLUGIN'
@@ -477,6 +523,17 @@ foreach module : vlc_modules
 
     if module.has_key('link_language')
         kwargs += { 'link_language': module.get('link_language') }
+    endif
+
+    # Private libraries live in lib/vlc, two levels above plugins/<category>.
+    module_libs = [module.get('link_with', []), vlc_libcompat]
+    if host_system not in ['windows', 'darwin', 'os/2']
+        foreach lib : vlc_private_libs
+            if module_libs.contains(lib)
+                kwargs += { 'install_rpath': '$ORIGIN/../..' }
+                break
+            endif
+        endforeach
     endif
 
     shortname = ''
@@ -494,9 +551,9 @@ foreach module : vlc_modules
     vlc_plugin = library(
         module['name'] + '_plugin',
         module['sources'] + win_extra_sources,
-        link_with: [module.get('link_with', []), vlc_libcompat],
-        link_args: module.get('link_args', []),
-        link_depends: module.get('link_depends', []),
+        link_with: module_libs,
+        link_args: [module.get('link_args', []), symbolic_linkargs, gc_sections_linkargs, vlc_plugin_link_args],
+        link_depends: [module.get('link_depends', []), vlc_plugin_link_depends],
         include_directories: [module.get('include_directories', []), vlc_include_dirs],
         dependencies: [module.get('dependencies', []), libvlccore_dep],
         c_args: [module.get('c_args', []), common_args],
@@ -527,6 +584,13 @@ foreach module : vlc_modules
         module['name']: vlc_plugin
     }
     vlc_plugins_targets_array += vlc_plugin
+endforeach
+
+foreach name : module_enabled.keys()
+    if name != 'all' and name not in vlc_plugins_manifest
+        warning('Unknown module \'@0@\' in disable_modules/enable_modules'
+            .format(name))
+    endif
 endforeach
 
 # Rust/cargo common handling code
@@ -601,8 +665,8 @@ if get_option('rust').enabled()
             # `module_cargo` is an archive file everything is exported so nothing is really.
             link_whole: module_cargo,
             link_with: module.get('link_with', []),
-            link_args: [module.get('link_args', []), rust_common_link_args],
-            link_depends: module.get('link_depends', []),
+            link_args: [module.get('link_args', []), rust_common_link_args, vlc_plugin_link_args],
+            link_depends: [module.get('link_depends', []), vlc_plugin_link_depends],
             dependencies: [module.get('dependencies', []), libvlccore_dep],
             build_by_default: true,
         )
